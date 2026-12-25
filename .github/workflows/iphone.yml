@@ -1,0 +1,49 @@
+# Builds the iPhone app on one of GitHub's Macs and opens it in a simulator. Installing it on a real
+# iPhone needs signing with an Apple ID, which happens in Xcode and not here.
+name: iPhone app
+on:
+  push:
+    branches: [master]
+    paths: ['lib/**', 'ios/**', 'pubspec.*', '.github/workflows/iphone.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: iphone-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get Flutter
+        run: |
+          git clone --quiet --depth 1 --branch 3.47.1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      - name: Build for a real iPhone, unsigned
+        run: flutter build ios --release --no-codesign
+      - name: Build for the simulator
+        run: flutter build ios --simulator --debug
+      - name: Check that it opens
+        run: |
+          mkdir -p out
+          phone=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          print([p['udid'] for r in sorted(d) if 'iOS' in r for p in d[r] if p['name'].startswith('iPhone')][-1])")
+          xcrun simctl boot "$phone"
+          xcrun simctl bootstatus "$phone" -b
+          xcrun simctl install "$phone" build/ios/iphonesimulator/Runner.app
+          xcrun simctl launch "$phone" dev.hotspotdrop.iphone
+          sleep 25
+          xcrun simctl spawn "$phone" launchctl list | grep dev.hotspotdrop.iphone
+          xcrun simctl io "$phone" screenshot out/light.png
+          xcrun simctl ui "$phone" appearance dark
+          sleep 3
+          xcrun simctl io "$phone" screenshot out/dark.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iPhone-pictures
+          path: out

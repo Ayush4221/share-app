@@ -7,7 +7,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hotspot_drop/mac/phone_link.dart';
+import 'package:hotspot_drop/guest/phone_link.dart';
 
 const _java = 'C:/Program Files/Android/Android Studio/jbr/bin/java.exe';
 const _jar = 'build/laptop/drop.jar';

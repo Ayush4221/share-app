@@ -1,12 +1,12 @@
-// The Mac window at the size it opens with. SHOTS=1 also saves pictures in build/shots.
+// The Mac window at the size it opens with, and the iPhone app. SHOTS=1 also saves pictures in build/shots.
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hotspot_drop/controls.dart';
-import 'package:hotspot_drop/mac/mac_screen.dart';
-import 'package:hotspot_drop/mac/phone_link.dart';
+import 'package:hotspot_drop/guest/guest_screen.dart';
+import 'package:hotspot_drop/guest/phone_link.dart';
 import 'package:hotspot_drop/main.dart';
 
 final _shots = Platform.environment['SHOTS'] == '1';
@@ -47,21 +47,31 @@ Future<void> _shot(WidgetTester tester, String name) async {
   if (_shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('../build/shots/$name.png'));
 }
 
-Future<_Link> _open(WidgetTester tester, {Size size = const Size(460, 800), bool dark = false}) async {
+Future<_Link> _open(
+  WidgetTester tester, {
+  Size size = const Size(460, 800),
+  bool dark = false,
+  bool iphone = false,
+  Object? Function(MethodCall)? host,
+}) async {
   tester.view
     ..physicalSize = size
     ..devicePixelRatio = 1;
   tester.platformDispatcher.platformBrightnessTestValue = dark ? Brightness.dark : Brightness.light;
   addTearDown(tester.view.reset);
   addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
-  tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('hotspot_drop'), (call) async => null);
+  tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('hotspot_drop'), (call) async => host?.call(call));
   final link = _Link();
-  await tester.pumpWidget(HotspotDropApp(home: MacScreen(link: link)));
+  await tester.pumpWidget(
+    HotspotDropApp(
+      home: GuestScreen(link: link, iphone: iphone),
+    ),
+  );
   await _wait(tester, 1.5);
   return link;
 }
 
-Future<void> _fromMac(WidgetTester tester, String method, Object argument) => tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+Future<void> _fromHost(WidgetTester tester, String method, Object argument) => tester.binding.defaultBinaryMessenger.handlePlatformMessage(
   'hotspot_drop',
   const StandardMethodCodec().encodeMethodCall(MethodCall(method, argument)),
   (_) {},
@@ -109,11 +119,11 @@ void main() {
     await _wait(tester, 2);
     expect(find.text('V2030 connected'), findsNWidgets(2));
     await _shot(tester, 'mac-3');
-    await _fromMac(tester, 'hover', true);
+    await _fromHost(tester, 'hover', true);
     await _wait(tester, .3);
     expect(find.text('Drop to send'), findsOneWidget);
     await _shot(tester, 'mac-4');
-    await _fromMac(tester, 'dropped', ['/a/film.mov', '/a/notes.pdf']);
+    await _fromHost(tester, 'dropped', ['/a/film.mov', '/a/notes.pdf']);
     await _wait(tester, .2);
     expect(find.text('Drop to send'), findsNothing);
     expect(link.sent, ['/a/film.mov', '/a/notes.pdf']);
@@ -142,6 +152,91 @@ void main() {
     expect(find.text('1 of 2 files sent'), findsOneWidget);
     expect(find.text("This file can't be read"), findsNWidgets(2));
     await _shot(tester, 'mac-6');
+  });
+
+  testWidgets('on an iPhone it scans, sends photos and throws the copies away', (tester) async {
+    final asked = <String>[];
+    String? code = 'https://example.com/';
+    final link = await _open(
+      tester,
+      size: const Size(390, 844),
+      iphone: true,
+      host: (call) {
+        asked.add(call.method == 'pick' || call.method == 'discard' ? '${call.method} ${call.arguments}' : call.method);
+        return switch (call.method) {
+          'scan' => code,
+          'pick' => ['/tmp/outbox/1/IMG_1.HEIC'],
+          _ => null,
+        };
+      },
+    );
+    tester.view
+      ..padding = const FakeViewPadding(top: 59, bottom: 34)
+      ..viewPadding = const FakeViewPadding(top: 59, bottom: 34);
+    await _wait(tester, .5);
+    await _shot(tester, 'ios-1');
+    await tester.tap(find.text('Scan the code'));
+    await _wait(tester, .3);
+    expect(link.asked, isNull);
+    expect(find.textContaining("isn't a Hotspot Drop code"), findsOneWidget);
+    code = 'http://10.0.0.5:8080/abc/';
+    await tester.tap(find.text('Scan the code'));
+    await _wait(tester, .3);
+    expect(link.asked, code);
+
+    // With the keyboard up, the field and the button stay in view.
+    tester.view
+      ..viewInsets = const FakeViewPadding(bottom: 336)
+      ..padding = const FakeViewPadding(top: 59);
+    await tester.showKeyboard(find.byType(TextField));
+    await tester.enterText(find.byType(TextField), '10.0.0.5:8080/abd');
+    await _wait(tester, .6);
+    expect(tester.getRect(find.byType(TextField)).bottom, lessThan(tester.getRect(find.text('Connect')).top));
+    await _shot(tester, 'ios-2');
+    await tester.tap(find.text('Connect'));
+    expect(link.asked, '10.0.0.5:8080/abd');
+    tester.view
+      ..viewInsets = FakeViewPadding.zero
+      ..padding = const FakeViewPadding(top: 59, bottom: 34);
+
+    link.tell(() {
+      link.phase = Phase.connected;
+      link.phone = 'V2030';
+    });
+    await _wait(tester, 2);
+    await _shot(tester, 'ios-3');
+    await tester.tap(find.text('Choose photos'));
+    await _wait(tester, .3);
+    expect(link.sent, ['/tmp/outbox/1/IMG_1.HEIC']);
+    await tester.tap(find.text('Files'));
+    await _wait(tester, .3);
+    expect(asked, containsAll(['pick photos', 'pick files']));
+
+    final photo = Crossing(key: 'a', name: 'IMG_1.HEIC', size: 3000000, outgoing: true, path: '/tmp/outbox/1/IMG_1.HEIC');
+    final run = Run(outgoing: true)..files.add(photo);
+    link.tell(() => link.run = run);
+    await _wait(tester, .5);
+    expect(asked.where((a) => a.startsWith('discard')), isEmpty);
+    link.tell(() {
+      photo
+        ..bytes = photo.size
+        ..done = true;
+      run
+        ..add(3000000)
+        ..end();
+    });
+    await _wait(tester, 2);
+    expect(asked.where((a) => a.startsWith('discard')), ['discard /tmp/outbox/1/IMG_1.HEIC']);
+    await _shot(tester, 'ios-4');
+  });
+
+  testWidgets('fits the smallest iPhone', (tester) async {
+    final link = await _open(tester, size: const Size(320, 568), iphone: true, dark: true);
+    await _shot(tester, 'ios-320');
+    link.tell(() => link.phase = Phase.number);
+    await _wait(tester, 1);
+    link.tell(() => link.phase = Phase.connected);
+    await _wait(tester, 1.5);
   });
 
   testWidgets('fits the smallest window and a wide one', (tester) async {

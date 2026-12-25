@@ -18,19 +18,22 @@ import 'phone_link.dart';
 
 const _title = TextStyle(fontSize: 30, height: 1.12, fontWeight: FontWeight.w600, letterSpacing: -.8);
 
-/// The window on the Mac: connect to the phone, drop files, and see what arrives.
-class MacScreen extends StatefulWidget {
-  const MacScreen({super.key, this.link});
+/// The app on a Mac or iPhone: connect to the Android phone, choose files, and see what arrives.
+class GuestScreen extends StatefulWidget {
+  const GuestScreen({super.key, this.link, this.iphone = false});
 
   /// Given by tests. Otherwise the screen makes its own.
   final PhoneLink? link;
 
+  /// On an iPhone. Otherwise this is a window on a Mac.
+  final bool iphone;
+
   @override
-  State<MacScreen> createState() => _MacScreenState();
+  State<GuestScreen> createState() => _GuestScreenState();
 }
 
-class _MacScreenState extends State<MacScreen> with TickerProviderStateMixin {
-  static const _mac = MethodChannel('hotspot_drop');
+class _GuestScreenState extends State<GuestScreen> with TickerProviderStateMixin {
+  static const _host = MethodChannel('hotspot_drop');
   static const _mostSheets = 12;
 
   final _scene = Scene();
@@ -45,6 +48,18 @@ class _MacScreenState extends State<MacScreen> with TickerProviderStateMixin {
   Phase _phase = Phase.away;
   bool _hover = false, _awake = false;
 
+  /// Photos are being copied out of the library.
+  bool _preparing = false;
+
+  /// Something to say that is not about the connection.
+  String? _hint;
+
+  /// Copies made for sending that have been thrown away again.
+  final _discarded = <String>{};
+
+  bool get _iphone => widget.iphone;
+  Device get _device => _iphone ? Device.iphone : Device.laptop;
+
   @override
   void initState() {
     super.initState();
@@ -57,7 +72,9 @@ class _MacScreenState extends State<MacScreen> with TickerProviderStateMixin {
       });
       SchedulerBinding.instance.scheduleFrame();
     };
-    _mac.setMethodCallHandler(_fromMac);
+    _host.setMethodCallHandler(_fromHost);
+    // With an address the button connects, without one it scans.
+    if (_iphone) _address.addListener(() => setState(() {}));
     _begin();
     // Shows the speed and the progress. Everything else is told by the link itself.
     _timer = Timer.periodic(const Duration(milliseconds: 500), (_) {
@@ -68,8 +85,8 @@ class _MacScreenState extends State<MacScreen> with TickerProviderStateMixin {
   Future<void> _begin() async {
     var link = widget.link;
     if (link == null) {
-      final downloads = await _mac.invokeMethod<String>('downloads');
-      link = PhoneLink(folder: Directory('$downloads/Hotspot Drop'));
+      final folder = await _host.invokeMethod<String>('folder');
+      link = PhoneLink(folder: Directory(folder!));
     }
     if (!mounted) return link.dispose();
     link.addListener(_changed);
@@ -77,7 +94,7 @@ class _MacScreenState extends State<MacScreen> with TickerProviderStateMixin {
     _scene.show(_moment());
   }
 
-  Future<Object?> _fromMac(MethodCall call) async {
+  Future<Object?> _fromHost(MethodCall call) async {
     if (!mounted) return null;
     if (call.method == 'hover') setState(() => _hover = call.arguments as bool);
     if (call.method == 'dropped') {
@@ -92,13 +109,15 @@ class _MacScreenState extends State<MacScreen> with TickerProviderStateMixin {
     final link = _link!;
     if (link.phase != _phase) {
       _phase = link.phase;
+      _hint = null;
       _number.clear();
       if (_phase == Phase.connected) _address.clear();
     }
     if (link.moving != _awake) {
       _awake = link.moving;
-      unawaited(_mac.invokeMethod<void>('awake', _awake).then((_) {}, onError: (_) {}));
+      unawaited(_host.invokeMethod<void>('awake', _awake).then((_) {}, onError: (_) {}));
     }
+    if (_iphone) _discard(link);
     setState(() {});
     _scene.show(_moment());
   }
@@ -137,12 +156,12 @@ class _MacScreenState extends State<MacScreen> with TickerProviderStateMixin {
   /// The drawing keeps the phone on the left, as on the phone's own screen.
   Moment _moment() {
     final link = _link;
-    if (link == null || link.phase != Phase.connected) return const Moment(device: Device.laptop, solid: true);
+    if (link == null || link.phase != Phase.connected) return Moment(device: _device, solid: true);
     final run = link.run;
-    if (run == null) return Moment(device: Device.laptop, solid: true, linked: true, broken: link.silent);
+    if (run == null) return Moment(device: _device, solid: true, linked: true, broken: link.silent);
     final files = run.files.skip(max(0, run.files.length - _mostSheets));
     return Moment(
-      device: Device.laptop,
+      device: _device,
       solid: true,
       linked: true,
       broken: link.silent,
@@ -163,12 +182,48 @@ class _MacScreenState extends State<MacScreen> with TickerProviderStateMixin {
       ? 0
       : min(.999, f.bytes / f.size);
 
-  Future<void> _pick() async {
-    final paths = await _mac.invokeListMethod<String>('pick');
-    if (paths != null) await _link?.send(paths);
+  /// The iPhone hands out copies of what was chosen. They go once they have been sent.
+  void _discard(PhoneLink link) {
+    for (final f in link.files) {
+      final path = f.path;
+      if (!f.outgoing || !f.over || path == null || !_discarded.add(path)) continue;
+      // The list keeps its small picture.
+      Thumbs.load(path).then((_) => _host.invokeMethod<void>('discard', path)).then((_) {}, onError: (_) {});
+    }
   }
 
-  void _openFolder() => _mac.invokeMethod<void>('openFolder', _link!.folder.path);
+  Future<void> _pick([String? from]) async {
+    if (_preparing) return;
+    setState(() {
+      _preparing = true;
+      _hint = null;
+    });
+    try {
+      final paths = await _host.invokeListMethod<String>('pick', from);
+      if (paths != null) unawaited(_link?.send(paths));
+    } on PlatformException catch (e) {
+      _hint = e.message;
+    } finally {
+      if (mounted) setState(() => _preparing = false);
+    }
+  }
+
+  Future<void> _scan() async {
+    setState(() => _hint = null);
+    try {
+      final code = await _host.invokeMethod<String>('scan');
+      if (code == null || !mounted) return;
+      if (PhoneLink.parse(code) == null) {
+        setState(() => _hint = "That isn't a Hotspot Drop code. Scan the one on the Android phone.");
+      } else {
+        await _link!.ask(code);
+      }
+    } on PlatformException catch (e) {
+      if (mounted) setState(() => _hint = e.message);
+    }
+  }
+
+  void _openFolder() => _host.invokeMethod<void>('openFolder', _link!.folder.path);
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
@@ -187,6 +242,7 @@ class _MacScreenState extends State<MacScreen> with TickerProviderStateMixin {
 
   Widget _body(PhoneLink link, Palette palette) => LayoutBuilder(
     builder: (context, box) {
+      final edge = MediaQuery.paddingOf(context);
       final wide = min(box.maxWidth, 560.0);
       final scale = min(wide / 390, box.maxHeight * .42 / 350);
       final side = max(12.0, (box.maxWidth - wide) / 2 + 12);
@@ -200,14 +256,14 @@ class _MacScreenState extends State<MacScreen> with TickerProviderStateMixin {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const SizedBox(height: 56),
+                      SizedBox(height: 56 + edge.top),
                       ExcludeSemantics(
                         child: RepaintBoundary(
                           child: CustomPaint(size: Size(wide, 350 * scale), painter: ScenePainter(_scene, scale, _colours)),
                         ),
                       ),
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(24, 12, 24, 120),
+                        padding: EdgeInsets.fromLTRB(24, 12, 24, 120 + edge.bottom),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
@@ -223,9 +279,9 @@ class _MacScreenState extends State<MacScreen> with TickerProviderStateMixin {
               ),
             ),
           ),
-          Positioned(top: 10, left: side, right: side, child: _bar(link, palette)),
+          Positioned(top: 10 + edge.top, left: side, right: side, child: _bar(link, palette)),
           Positioned(
-            bottom: 12,
+            bottom: max(12, edge.bottom),
             left: side,
             right: side,
             child: Glass(
@@ -274,7 +330,11 @@ class _MacScreenState extends State<MacScreen> with TickerProviderStateMixin {
   Widget _buttons(PhoneLink link, Palette palette) => switch (link.phase) {
     Phase.away => ButtonBar2(
       palette: palette,
-      main: (text: link.busy ? 'Connecting' : 'Connect', filled: true, onTap: _connect),
+      main: link.busy
+          ? (text: 'Connecting', filled: true, onTap: () {})
+          : _iphone && _address.text.trim().isEmpty
+          ? (text: 'Scan the code', filled: true, onTap: _scan)
+          : (text: 'Connect', filled: true, onTap: _connect),
       other: null,
     ),
     Phase.number => ButtonBar2(
@@ -284,8 +344,16 @@ class _MacScreenState extends State<MacScreen> with TickerProviderStateMixin {
     ),
     Phase.connected => ButtonBar2(
       palette: palette,
-      main: (text: 'Choose files', filled: !link.moving, onTap: _pick),
-      other: (text: 'Downloads', filled: false, onTap: _openFolder),
+      main: (
+        text: _preparing && _iphone
+            ? 'Preparing'
+            : _iphone
+            ? 'Choose photos'
+            : 'Choose files',
+        filled: !link.moving,
+        onTap: () => _pick(_iphone ? 'photos' : null),
+      ),
+      other: _iphone ? (text: 'Files', filled: false, onTap: () => _pick('files')) : (text: 'Downloads', filled: false, onTap: _openFolder),
     ),
   };
 
@@ -302,10 +370,15 @@ class _MacScreenState extends State<MacScreen> with TickerProviderStateMixin {
     final soft = TextStyle(color: palette.soft);
     return switch (link.phase) {
       Phase.away => _Words(
-        title: 'Connect to your phone',
-        notice: link.notice,
+        title: _iphone ? 'Connect to the Android phone' : 'Connect to your phone',
+        notice: _hint ?? link.notice,
         children: [
-          Text('On the phone, open Hotspot Drop and tap New connection. Type the address it shows:', style: soft),
+          Text(
+            _iphone
+                ? 'Open Hotspot Drop there and tap New connection. Scan its code, or type the address:'
+                : 'On the phone, open Hotspot Drop and tap New connection. Type the address it shows:',
+            style: soft,
+          ),
           const SizedBox(height: 10),
           _Field(
             key: const ValueKey('address'),
@@ -313,8 +386,10 @@ class _MacScreenState extends State<MacScreen> with TickerProviderStateMixin {
             label: 'Address on the phone',
             hint: 'http://192.168.1.2:8080/\u2026',
             palette: palette,
+            focus: !_iphone,
             onDone: _connect,
           ),
+          if (_iphone) _received(),
         ],
       ),
       Phase.number => _Words(
@@ -350,11 +425,15 @@ class _MacScreenState extends State<MacScreen> with TickerProviderStateMixin {
     if (run == null) {
       return _Words(
         title: '${link.phone} connected',
+        notice: _hint,
         children: [
           Text(
-            'Drop files anywhere in this window, or choose them. Files that the phone offers are saved in Downloads, Hotspot Drop.',
+            _iphone
+                ? 'Choose photos or files to send. Keep this app open while they move.'
+                : 'Drop files anywhere in this window, or choose them. Files that the phone offers are saved in Downloads, Hotspot Drop.',
             style: soft,
           ),
+          if (_iphone) _received(),
         ],
       );
     }
@@ -396,7 +475,7 @@ class _MacScreenState extends State<MacScreen> with TickerProviderStateMixin {
           : there
           ? 'Already on the phone: $what'
           : '${run.outgoing ? 'Sent' : 'Received'} $what',
-      notice: failed?.problem,
+      notice: _hint ?? failed?.problem,
       children: [
         if (failed == null)
           Text(
@@ -405,10 +484,16 @@ class _MacScreenState extends State<MacScreen> with TickerProviderStateMixin {
                 : '${formatSize(run.size)} in ${formatTime(run.seconds)}, ${SpeedNumber.format(run.average)} MB/s',
             style: soft,
           ),
-        if (!run.outgoing && run.arrived > 0) Text('Saved in Downloads, Hotspot Drop', style: soft),
+        if (!run.outgoing && run.arrived > 0) _iphone ? _received() : Text('Saved in Downloads, Hotspot Drop', style: soft),
       ],
     );
   }
+
+  /// Opens the Files app at this app's folder.
+  Widget _received() => Align(
+    alignment: Alignment.centerLeft,
+    child: TextLink('Received files', onTap: _openFolder),
+  );
 
   Widget _row(PhoneLink link, Crossing f, Palette palette) => FileRow(
     file: FileItem(
@@ -428,7 +513,7 @@ class _MacScreenState extends State<MacScreen> with TickerProviderStateMixin {
     ),
     device: 'phone',
     palette: palette,
-    onOpen: (file) => _mac.invokeMethod<void>('open', file.uri),
+    onOpen: (file) => _host.invokeMethod<void>('open', file.uri),
     onRemove: (_) {},
   );
 }
@@ -471,12 +556,16 @@ class _Field extends StatelessWidget {
     required this.onDone,
     this.hint,
     this.digits = false,
+    this.focus = true,
   });
 
   final TextEditingController controller;
   final String label;
   final String? hint;
   final bool digits;
+
+  /// Ready to type in at once.
+  final bool focus;
   final Palette palette;
   final VoidCallback onDone;
 
@@ -489,7 +578,10 @@ class _Field extends StatelessWidget {
       label: label,
       child: TextField(
         controller: controller,
-        autofocus: true,
+        autofocus: focus,
+        textInputAction: TextInputAction.go,
+        // Clear of the bars that float over the page.
+        scrollPadding: const EdgeInsets.fromLTRB(20, 80, 20, 130),
         autocorrect: false,
         enableSuggestions: false,
         cursorColor: palette.ink,

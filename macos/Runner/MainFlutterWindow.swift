@@ -41,8 +41,9 @@ final class Bridge {
 
   private func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
     switch call.method {
-    case "downloads":
-      result(FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first?.path)
+    case "folder":
+      let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+      result(downloads?.appendingPathComponent("Hotspot Drop").path)
     case "pick":
       pick(result)
     case "open":

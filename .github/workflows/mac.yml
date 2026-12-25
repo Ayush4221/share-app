@@ -23,7 +23,7 @@ jobs:
       - run: flutter pub get
       - run: dart analyze lib test
       - run: flutter test
-      - run: flutter build macos --release -t lib/main_mac.dart
+      - run: flutter build macos --release
       - name: Pack
         run: |
           mkdir -p out

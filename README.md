@@ -40,11 +40,20 @@ what the phone offers in Downloads, Hotspot Drop. It speaks the same requests as
 
 Every push builds it on one of GitHub's Macs (`.github/workflows/mac.yml`). Get it from the run's page on GitHub,
 under Artifacts. It is not signed with an Apple developer certificate, so macOS asks before it opens the first time.
-On a Mac with Xcode: `flutter build macos --release -t lib/main_mac.dart`
+On a Mac with Xcode: `flutter build macos --release`
 
-- `lib/mac/phone_link.dart`: the connection, sending and receiving. `lib/mac/mac_screen.dart`: the window.
+- `lib/guest/phone_link.dart`: the connection, sending and receiving. `lib/guest/guest_screen.dart`: the window. Both are shared with the iPhone app.
 - `macos/Runner/MainFlutterWindow.swift`: choosing, dropping, opening and picturing files.
 - `test/phone_link_test.dart` runs it against the phone's server. It needs `build/laptop/drop.jar`, and is skipped without.
+
+## The iPhone app
+
+It scans the code on the Android phone, sends photos or files, and keeps what arrives in the Files app under
+On My iPhone, Hotspot Drop. iOS pauses it about half a minute after you leave it, and it goes on when you return.
+Installing it needs a Mac with Xcode and Flutter: open `ios/Runner.xcworkspace`, choose your own team under
+Signing & Capabilities, and run it. With a free Apple ID it works for 7 days at a time.
+
+- `ios/Runner/AppDelegate.swift`: the scanner, choosing, opening and picturing files.
 
 ## Layout
 

@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'guest/guest_screen.dart';
 import 'home_screen.dart';
 import 'palette.dart';
 
@@ -8,7 +10,12 @@ void main() {
   WidgetsFlutterBinding.ensureInitialized();
   // The canvas runs to the bottom edge, below the dock.
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-  runApp(const HotspotDropApp());
+  // The Android phone receives and serves. A Mac or iPhone connects to it.
+  runApp(switch (defaultTargetPlatform) {
+    TargetPlatform.iOS => const HotspotDropApp(home: GuestScreen(iphone: true)),
+    TargetPlatform.macOS => const HotspotDropApp(home: GuestScreen()),
+    _ => const HotspotDropApp(),
+  });
 }
 
 class HotspotDropApp extends StatelessWidget {

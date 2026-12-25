@@ -173,7 +173,9 @@ class PhoneLink extends ChangeNotifier {
     } on LinkProblem catch (e) {
       notice = e.words;
     } on Exception {
-      notice = "Can't reach the phone. Check that both are on the same Wi\u2011Fi or hotspot.";
+      notice =
+          "Can't reach the phone. Check that both are on the same Wi\u2011Fi or hotspot"
+          "${Platform.isIOS || Platform.isMacOS ? ', and that Hotspot Drop may use the local network in Settings' : ''}.";
       _forget();
     } finally {
       busy = false;
@@ -531,7 +533,14 @@ class PhoneLink extends ChangeNotifier {
     final client = _client, base = _base;
     if (client == null || base == null) throw const SocketException('Not connected');
     final request = await client.openUrl(method, base.resolve(path));
-    request.headers.set(HttpHeaders.userAgentHeader, 'HotspotDrop (${Platform.isWindows ? 'Windows' : 'Mac'})');
+    request.headers.set(
+      HttpHeaders.userAgentHeader,
+      'HotspotDrop (${Platform.isIOS
+          ? 'iPhone'
+          : Platform.isWindows
+          ? 'Windows'
+          : 'Mac'})',
+    );
     if (_cookie != null) request.headers.set(HttpHeaders.cookieHeader, _cookie!);
     return request;
   }
