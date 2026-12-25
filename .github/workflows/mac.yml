@@ -1,0 +1,46 @@
+# Builds the Mac app on one of GitHub's Macs. Download it from the run's page, under Artifacts.
+name: Mac app
+on:
+  push:
+    branches: [master]
+    paths: ['lib/**', 'macos/**', 'test/**', 'pubspec.*', '.github/workflows/mac.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get Flutter
+        run: |
+          git clone --quiet --depth 1 --branch 3.47.1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      - run: dart analyze lib test
+      - run: flutter test
+      - run: flutter build macos --release -t lib/main_mac.dart
+      - name: Pack
+        run: |
+          mkdir -p out
+          cp -R build/macos/Build/Products/Release/hotspot_drop.app "out/Hotspot Drop.app"
+          codesign --verify --deep --strict --verbose=2 "out/Hotspot Drop.app"
+          codesign -d --entitlements - "out/Hotspot Drop.app"
+          lipo -archs "out/Hotspot Drop.app/Contents/MacOS/hotspot_drop"
+          ditto -c -k --keepParent "out/Hotspot Drop.app" out/Hotspot-Drop-Mac.zip
+      - name: Check that it opens
+        run: |
+          open "out/Hotspot Drop.app"
+          sleep 12
+          pgrep -x hotspot_drop
+          screencapture -x out/screen.png || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Hotspot-Drop-Mac
+          path: |
+            out/Hotspot-Drop-Mac.zip
+            out/screen.png

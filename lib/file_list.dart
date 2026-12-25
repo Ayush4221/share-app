@@ -73,7 +73,7 @@ class FileRow extends StatelessWidget {
                   style: const TextStyle(fontSize: 16, height: 1.3, fontWeight: FontWeight.w600),
                 ),
                 Text(
-                  _detail,
+                  file.note ?? _detail,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 14, height: 1.35, color: palette.soft, fontFeatures: const [FontFeature.tabularFigures()]),

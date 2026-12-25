@@ -2,6 +2,7 @@
 
 Sends files between an iPhone and an Android phone over Wi-Fi. The Android phone runs a small
 server and shows a QR code; the iPhone uses a page in Safari and installs nothing.
+A Mac can use its own app instead of the page.
 
 ## Not yet confirmed
 
@@ -31,6 +32,19 @@ A laptop can stand in for the Android phone:
 
 Then repeat it with the Android app, which is the result that counts. If it fails, use the app
 unchanged with both phones on one 5 GHz Wi-Fi, then with the Android phone's own hotspot.
+
+## The Mac app
+
+It connects with the address and the number that the phone shows, sends files dropped on its window, and saves
+what the phone offers in Downloads, Hotspot Drop. It speaks the same requests as the web page.
+
+Every push builds it on one of GitHub's Macs (`.github/workflows/mac.yml`). Get it from the run's page on GitHub,
+under Artifacts. It is not signed with an Apple developer certificate, so macOS asks before it opens the first time.
+On a Mac with Xcode: `flutter build macos --release -t lib/main_mac.dart`
+
+- `lib/mac/phone_link.dart`: the connection, sending and receiving. `lib/mac/mac_screen.dart`: the window.
+- `macos/Runner/MainFlutterWindow.swift`: choosing, dropping, opening and picturing files.
+- `test/phone_link_test.dart` runs it against the phone's server. It needs `build/laptop/drop.jar`, and is skipped without.
 
 ## Layout
 

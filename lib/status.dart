@@ -52,7 +52,16 @@ enum FileState { waiting, sending, sent, receiving, received, earlier }
 
 /// One line in the file list.
 class FileItem {
-  const FileItem({required this.key, required this.name, required this.size, required this.state, this.bytes = 0, this.uri, this.sharedId});
+  const FileItem({
+    required this.key,
+    required this.name,
+    required this.size,
+    required this.state,
+    this.bytes = 0,
+    this.uri,
+    this.sharedId,
+    this.note,
+  });
 
   final String key;
   final String name;
@@ -65,6 +74,9 @@ class FileItem {
 
   /// Set while the other device can download this file.
   final String? sharedId;
+
+  /// Said instead of the state, such as why a file did not arrive.
+  final String? note;
 
   bool get incoming => switch (state) {
     FileState.receiving || FileState.received || FileState.earlier => true,

@@ -12,7 +12,9 @@ void main() {
 }
 
 class HotspotDropApp extends StatelessWidget {
-  const HotspotDropApp({super.key});
+  const HotspotDropApp({super.key, this.home = const HomeScreen()});
+
+  final Widget home;
 
   static ThemeData _theme(Brightness brightness, Palette p) => ThemeData(
     brightness: brightness,
@@ -36,6 +38,6 @@ class HotspotDropApp extends StatelessWidget {
     debugShowCheckedModeBanner: false,
     theme: _theme(Brightness.light, Palette.light),
     darkTheme: _theme(Brightness.dark, Palette.dark),
-    home: const HomeScreen(),
+    home: home,
   );
 }
