@@ -108,6 +108,11 @@ class DropServer(
         uploads.release()
     }
 
+    /** Looks which received files were deleted since. Can be slow. */
+    fun checkReceived() = uploads.check()
+
+    fun isGone(id: String): Boolean = uploads.get(id)?.gone == true
+
     /** Where a completely received file was saved, or null. */
     fun savedAt(id: String): String? = uploads.get(id)?.takeIf { it.finished }?.location
 

@@ -111,7 +111,10 @@ class MainActivity : FlutterActivity() {
             }
             "open" -> result.success(open(Uri.parse(call.arguments as String)))
             "thumbnail" -> inBackground(result) { thumbnail(Uri.parse(call.arguments as String)) }
-            "recent" -> inBackground(result) { DownloadsStorage(applicationContext).recent() }
+            "recent" -> inBackground(result) {
+                Receiver.server?.checkReceived()
+                DownloadsStorage(applicationContext).recent()
+            }
             "openDownloads" -> {
                 openDownloads()
                 result.success(null)
@@ -137,7 +140,8 @@ class MainActivity : FlutterActivity() {
 
     private fun inBackground(result: MethodChannel.Result, work: () -> Any?) {
         Thread {
-            val value = runCatching(work).getOrNull()
+            // Work without an answer returns Unit, which can't be sent to the screen and would end the app.
+            val value = runCatching(work).getOrNull().takeIf { it != Unit }
             runOnUiThread { result.success(value) }
         }.start()
     }
@@ -183,8 +187,12 @@ class MainActivity : FlutterActivity() {
             // Zero or less when this phone is not joined to a Wi-Fi network, such as when it is the hotspot.
             "frequency" to (link?.frequency ?: 0),
             "linkSpeed" to (link?.linkSpeed ?: 0),
+            "changes" to Receiver.changes,
             "batch" to s?.batch,
-            "transfers" to (s?.snapshots()?.map { it + ("uri" to s.savedAt(it["id"] as String)) } ?: emptyList<Any>()),
+            "transfers" to (s?.snapshots()?.map {
+                val id = it["id"] as String
+                it + mapOf("uri" to s.savedAt(id), "gone" to s.isGone(id))
+            } ?: emptyList<Any>()),
             "shared" to (s?.sharedFiles()?.map { mapOf("id" to it.id, "name" to it.name, "size" to it.size, "uri" to Receiver.location(it.id)) }
                 ?: emptyList<Any>()),
         )

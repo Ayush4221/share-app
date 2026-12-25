@@ -63,6 +63,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   bool _covered = false;
   Timer? _settling;
   List<FileItem> _earlier = const [];
+
+  /// The state of the phone's files that [_earlier] was read for.
+  int _changes = 0;
+  late final AppLifecycleListener _life;
   int _address = 0;
 
   @override
@@ -79,6 +83,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       SchedulerBinding.instance.scheduleFrame();
     };
     _tiltEvents = _tilt.receiveBroadcastStream().listen((v) => _scene.tilt = v! as double, onError: (_) {});
+    _life = AppLifecycleListener(onResume: _findEarlier);
     _refresh();
     _findEarlier();
     _timer = Timer.periodic(const Duration(milliseconds: 500), (_) => _refresh());
@@ -92,6 +97,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    _life.dispose();
     _timer?.cancel();
     _settling?.cancel();
     _tiltEvents?.cancel();
@@ -135,6 +141,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       _asking = false;
     }
     if (!mounted) return;
+    if (next.changes != _changes) {
+      _changes = next.changes;
+      _findEarlier();
+    }
     final before = _status.value.stage;
     if (_loaded && next.stage != before) {
       if (next.stage == Stage.connected) HapticFeedback.lightImpact();

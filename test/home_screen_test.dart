@@ -320,6 +320,34 @@ void main() {
     expect(find.text('A file is still moving'), findsNothing);
   });
 
+  testWidgets('files deleted in another app leave the list', (tester) async {
+    _recent = [
+      {'uri': 'content://old', 'name': 'Tickets.pdf', 'size': 2100000},
+    ];
+    addTearDown(() => _recent = []);
+    final done = _file('a.pdf', 'done', size: 42000000);
+    await _open(tester, {
+      ..._ready(_with('Mac')),
+      'transfers': [done],
+    });
+    await _wait(tester, 5);
+    expect(find.text('Received a.pdf'), findsOneWidget);
+    expect(find.text('Tickets.pdf'), findsOneWidget);
+    _recent = [];
+    _status = {
+      ..._status,
+      'changes': 1,
+      'transfers': [
+        {...done, 'gone': true},
+      ],
+    };
+    await _wait(tester, 2);
+    expect(find.text('Received a.pdf'), findsNothing);
+    expect(find.text('a.pdf'), findsNothing);
+    expect(find.text('Tickets.pdf'), findsNothing);
+    expect(find.text('Mac connected'), findsWidgets);
+  });
+
   testWidgets('a Mac is called a Mac, and files are listed once', (tester) async {
     _recent = [
       {'uri': 'content://old', 'name': 'Tickets.pdf', 'size': 2100000},

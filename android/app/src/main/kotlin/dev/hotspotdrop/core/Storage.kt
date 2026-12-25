@@ -16,6 +16,9 @@ interface Storage {
 
     fun exists(location: String): Boolean
 
+    /** Whether a completed file is still in the folder, and not deleted or moved away since. */
+    fun kept(location: String): Boolean = exists(location)
+
     fun delete(location: String)
 
     fun freeBytes(): Long

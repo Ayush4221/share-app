@@ -221,6 +221,18 @@ test('disconnecting stops everything, and a new connection continues the file', 
   assert.equal(hash(readFileSync(join(folder, 'trip.mov'))), hash(data));
 });
 
+test('a received file that was deleted can be sent again', async () => {
+  const folder = join(work, 'g'), s = await launch(folder), data = randomBytes(CHUNK + 5);
+  let p = await start(s, data, 'again.bin');
+  for (const i of [0, 1]) await put(s, p.id, i, data);
+  assert.deepEqual((await start(s, data, 'again.bin')).missing, []);
+  rmSync(join(folder, 'again.bin'));
+  p = await start(s, data, 'again.bin');
+  assert.deepEqual(p.missing, [[0, units(data.length)]]);
+  for (const i of [0, 1]) await put(s, p.id, i, data);
+  assert.equal(hash(readFileSync(join(folder, 'again.bin'))), hash(data));
+});
+
 test('accepts batch totals and an end marker', async () => {
   const s = await launch(join(work, 'f')), form = o => ({ method: 'POST', body: new URLSearchParams(o) });
   assert.equal((await call(s, 'start', form({ key: 'k', name: 'a', size: 5, type: '', batch: 'b1', batchFiles: 3, batchBytes: 99 }))).status, 200);

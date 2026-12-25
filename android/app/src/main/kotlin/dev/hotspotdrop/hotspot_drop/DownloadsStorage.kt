@@ -94,6 +94,15 @@ class DownloadsStorage(private val context: Context) : Storage {
         File(location).exists() || part(File(location)).exists()
     }
 
+    /** Asks for the folder too, because some file managers move a deleted file to a hidden folder. */
+    override fun kept(location: String): Boolean {
+        if (!modern) return File(location).exists()
+        return runCatching {
+            resolver.query(Uri.parse(location), arrayOf(MediaStore.MediaColumns.RELATIVE_PATH), null, null, null)
+                ?.use { it.moveToFirst() && it.getString(0) == "${Environment.DIRECTORY_DOWNLOADS}/$FOLDER/" } == true
+        }.getOrDefault(false)
+    }
+
     /** Files this app saved earlier, newest first. Older Android versions would need a permission for this. */
     fun recent(): List<Map<String, Any>> {
         if (!modern) return emptyList()

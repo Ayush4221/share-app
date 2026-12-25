@@ -16,7 +16,8 @@ class Transfer {
       moved = m['moved'] as int,
       from = m['from'] as double,
       to = m['to'] as double,
-      paused = m['paused'] as double? ?? 0;
+      paused = m['paused'] as double? ?? 0,
+      gone = m['gone'] as bool? ?? false;
 
   final String id;
 
@@ -39,6 +40,9 @@ class Transfer {
 
   /// Seconds between [from] and [to] in which nothing arrived.
   final double paused;
+
+  /// Deleted or moved away on this phone after it arrived.
+  final bool gone;
 
   bool get done => state == 'done';
   bool get active => state == 'active';
@@ -146,6 +150,7 @@ class Status {
       totalBytes = m['totalBytes'] as int? ?? 0,
       frequency = m['frequency'] as int? ?? 0,
       linkSpeed = m['linkSpeed'] as int? ?? 0,
+      changes = m['changes'] as int? ?? 0,
       connected = m['guest'] != null,
       device = switch (((m['asking'] ?? m['guest']) as Map<Object?, Object?>?)?['device']) {
         null => 'other device',
@@ -161,7 +166,7 @@ class Status {
     final batch = m['batch'] as Map<Object?, Object?>?;
     final incoming = transfers.where((t) => t.incoming && t.batch == batch?['id']).toList();
     final outgoing = transfers.where((t) => !t.incoming && t.active).toList();
-    final last = transfers.where((t) => t.done).fold<Transfer?>(null, (a, b) => a == null || b.to >= a.to ? b : a);
+    final last = transfers.where((t) => t.done && !t.gone).fold<Transfer?>(null, (a, b) => a == null || b.to >= a.to ? b : a);
     Job batchJob() => Job.of(incoming, files: batch!['files'] as int, size: batch['bytes'] as int);
 
     if (error != null) {
@@ -210,6 +215,9 @@ class Status {
   final int frequency;
   final int linkSpeed;
 
+  /// Goes up when files on this phone change, so the list has to be read again.
+  final int changes;
+
   /// A device was allowed in and has not left.
   final bool connected;
 
@@ -237,15 +245,16 @@ class Status {
       for (final f in shared.reversed)
         if (!moved.contains(f.id)) FileItem(key: f.id, name: f.name, size: f.size, state: FileState.waiting, uri: f.uri, sharedId: f.id),
       for (final t in transfers.reversed)
-        FileItem(
-          key: t.id,
-          name: t.name,
-          size: t.size,
-          bytes: t.bytes,
-          state: t.incoming ? (t.done ? FileState.received : FileState.receiving) : (t.done ? FileState.sent : FileState.sending),
-          uri: t.incoming ? t.uri : offers[t.id]?.uri,
-          sharedId: offers[t.id]?.id,
-        ),
+        if (!t.gone)
+          FileItem(
+            key: t.id,
+            name: t.name,
+            size: t.size,
+            bytes: t.bytes,
+            state: t.incoming ? (t.done ? FileState.received : FileState.receiving) : (t.done ? FileState.sent : FileState.sending),
+            uri: t.incoming ? t.uri : offers[t.id]?.uri,
+            sharedId: offers[t.id]?.id,
+          ),
       for (final f in earlier)
         if (!saved.contains(f.uri)) f,
     ];

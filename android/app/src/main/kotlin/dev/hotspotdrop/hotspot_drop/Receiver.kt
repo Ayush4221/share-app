@@ -2,8 +2,10 @@ package dev.hotspotdrop.hotspot_drop
 
 import android.content.Context
 import android.content.Intent
+import android.database.ContentObserver
 import android.net.Uri
 import android.os.Build
+import android.provider.MediaStore
 import android.provider.Settings
 import dev.hotspotdrop.core.DropServer
 import dev.hotspotdrop.core.SharedFile
@@ -20,6 +22,11 @@ object Receiver {
     @Volatile var error: String? = null
         private set
 
+    /** Goes up when files on this phone change, such as when a received one is deleted in another app. */
+    @Volatile var changes = 0
+        private set
+    private var watching = false
+
     /** Where each offered file is, by its id. */
     private val offered = ConcurrentHashMap<String, Uri>()
 
@@ -27,6 +34,17 @@ object Receiver {
     fun start(context: Context) {
         if (server != null) return
         val app = context.applicationContext
+        if (!watching) {
+            watching = true
+            app.contentResolver.registerContentObserver(
+                Uri.parse("content://${MediaStore.AUTHORITY}"), true,
+                object : ContentObserver(null) {
+                    override fun onChange(selfChange: Boolean) {
+                        changes++
+                    }
+                },
+            )
+        }
         // Earlier versions kept one link for ever. Every connection now gets a new one.
         app.getSharedPreferences("drop", Context.MODE_PRIVATE).edit().remove("token").apply()
         // Access to files offered in an earlier run is no longer needed.

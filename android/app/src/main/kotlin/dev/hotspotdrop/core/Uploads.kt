@@ -30,6 +30,9 @@ class Uploads(private val storage: Storage, private val stateDir: File) {
         val saved = BitSet(chunkCount)
         var finished = false
             private set
+
+        /** The file was deleted or moved away after it arrived. */
+        @Volatile var gone = false
         private var channel: FileChannel? = null
         lateinit var transfer: Transfer
 
@@ -139,6 +142,9 @@ class Uploads(private val storage: Storage, private val stateDir: File) {
 
     fun get(id: String): Upload? = uploads[id]
 
+    /** Looks which completed files are still in the folder. Can be slow. */
+    fun check() = uploads.values.filter { it.finished }.forEach { it.gone = !storage.kept(it.location) }
+
     /** Forgets files in memory. What was saved of an unfinished file stays, so it can continue later. */
     @Synchronized
     fun release() {
@@ -151,7 +157,7 @@ class Uploads(private val storage: Storage, private val stateDir: File) {
     fun start(key: String, rawName: String, mime: String, size: Long): Upload {
         val name = safeName(rawName)
         val id = sha256("$key|$name|$size|$UNIT")
-        uploads[id]?.let { if (storage.exists(it.location)) return it }
+        uploads[id]?.let { if (if (it.finished) storage.kept(it.location) else storage.exists(it.location)) return it }
 
         val upload = load(id) ?: run {
             if (storage.freeBytes() < size + SPARE_BYTES) throw NotEnoughSpace()
