@@ -8,11 +8,11 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: mac-${{ github.ref }}
+  group: mac-15-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
