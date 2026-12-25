@@ -58,5 +58,6 @@ The app is written to `build/app/outputs/flutter-apk/app-release.apk`. It is sig
 
 - Safari pauses the page when the iPhone locks or switches apps. It continues on return.
 - After a page reload the iPhone must choose the same file again; only missing pieces are sent.
+- Safari on a Mac was seen to never pass on the phone's answer to a piece, though the piece had arrived. The cause is not known. The page also asks the phone what it has, and goes on from that. `node tools/test/page.mjs deaf` imitates this, and `stall` a connection that goes silent.
 - Downloads on the iPhone go to Files, not Photos.
 - The connection is plain HTTP. Approval decides who may connect, but does not encrypt the files: that is left to the Wi-Fi. Use a hotspot or a Wi-Fi you trust.

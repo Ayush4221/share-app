@@ -45,6 +45,9 @@ class DropServer(
     @Volatile var lastVisitor: String? = null
         private set
 
+    /** What the page last said about how its requests go. Logged when it changes. */
+    @Volatile private var note: String? = null
+
     val port: Int get() = server?.localPort ?: 0
 
     fun start(preferredPort: Int = 8080) {
@@ -254,6 +257,7 @@ class DropServer(
                 batch?.let { if (it["id"] == form["batch"]) batch = it + ("ended" to true) }
                 json(r, 200, "{}")
             }
+            r.method == "GET" && action == "chunk" -> progress(r, parts.getOrElse(2) { "" })
             r.method == "PUT" && action == "chunk" && parts.size == 4 -> return receiveChunk(r, parts[2], parts[3])
             else -> return refuse(r, 404, "Not found")
         }
@@ -271,7 +275,7 @@ class DropServer(
     }
 
     private fun skipBody(r: Request): Boolean {
-        if (r.length > CHUNK_SIZE) return false
+        if (r.length > MAX_PIECE) return false
         val buffer = ByteArray(16 * 1024)
         var left = r.length.toInt()
         while (left > 0) {
@@ -325,8 +329,7 @@ class DropServer(
                 "bytes" to (form["batchBytes"]?.toLongOrNull() ?: size),
                 "ended" to false,
             )
-            val missing = if (upload.finished) "" else upload.missing().joinToString(",")
-            json(r, 200, """{"id":"${upload.id}","chunk":$CHUNK_SIZE,"missing":[$missing]}""")
+            json(r, 200, """{"id":"${upload.id}","unit":$UNIT,"missing":${missing(upload)}}""")
         } catch (e: Uploads.NotEnoughSpace) {
             json(r, 507, """{"error":${quote(e.message!!)}}""")
         } catch (e: Exception) {
@@ -335,19 +338,32 @@ class DropServer(
         return true
     }
 
+    private fun missing(upload: Uploads.Upload) =
+        upload.missing().joinToString(",", "[", "]") { (from, count) -> "[$from,$count]" }
+
+    /** Tells the page what has arrived, because a browser may never pass on the answer to a piece. */
+    private fun progress(r: Request, id: String) {
+        val upload = uploads.get(id) ?: return json(r, 404, """{"error":"Unknown file"}""")
+        r.headers["x-note"]?.take(80)?.let { if (it != note) println("Page: ${quote(it)}") else null }
+        note = r.headers["x-note"]?.take(80)
+        json(r, 200, """{"saved":${upload.savedBytes()},"missing":${missing(upload)}}""")
+    }
+
     private fun receiveChunk(r: Request, id: String, indexText: String): Boolean {
         val upload = uploads.get(id)
         val index = indexText.toIntOrNull()
-        if (upload == null || index == null || index !in 0 until upload.chunkCount) {
+        if (upload == null || index == null) {
             // 404 tells the page to call start again, for example after this app restarted.
             return refuse(r, 404, "Unknown file")
         }
-        if (r.length != upload.chunkLength(index).toLong()) {
-            return refuse(r, 400, "Wrong piece size")
-        }
-        upload.receive(index, r.body)
-        json(r, 200, """{"done":${upload.finished}}""")
-        return true
+        val count = upload.unitsIn(index, r.length)
+        if (count == 0) return refuse(r, 400, "Wrong piece size")
+        upload.receive(index, count, r.body)
+        // After a stall the page asks for a new connection for every piece.
+        val last = r.headers["x-last"] != null
+        val body = """{"done":${upload.finished}}""".toByteArray()
+        reply(r, 200, "application/json", body, if (last) "Connection: close\r\n" else "")
+        return !last
     }
 
     private fun filesJson(): String {

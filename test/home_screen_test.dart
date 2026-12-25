@@ -217,6 +217,9 @@ void main() {
     };
     await _wait(tester, 1.5);
     expect(find.text('Paused'), findsOneWidget);
+    expect(find.textContaining('no data is arriving'), findsOneWidget);
+    _status = {..._status, ..._with('iPhone', hidden: true)};
+    await _wait(tester, 1.5);
     expect(find.textContaining('Unlock the iPhone'), findsOneWidget);
     await _shot(tester, '4b-paused');
 

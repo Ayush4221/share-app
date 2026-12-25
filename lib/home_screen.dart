@@ -939,8 +939,10 @@ class _Speed extends StatelessWidget {
   /// An estimate, so without decimals.
   static String _whole(double seconds) => seconds < 10 ? '${max(1, seconds.ceil())} s' : formatTime(seconds);
 
-  String get _pauseHelp => status.device.startsWith('iP')
-      ? 'Unlock the ${status.device} and open the Safari page. It carries on by itself.'
+  String get _pauseHelp => !status.hidden && !status.silent
+      ? 'The page on the ${status.device} is open, but no data is arriving. It keeps trying by itself.'
+      : status.device.startsWith('iP')
+      ? 'Unlock the ${status.device} and open the page. It carries on by itself.'
       : status.hidden
       ? 'The page on the ${status.device} is in the background. Bring it to the front.'
       : 'Check that the page on the ${status.device} is open and in front.';

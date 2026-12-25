@@ -456,7 +456,13 @@ function enters(id) { const e = $(id); e.classList.remove('enter'); void e.offse
 
 /* ---------- Sending ---------- */
 const PARALLEL = 4;          // Pieces in flight at once. Hides the wait between pieces.
-const STALL_MS = 10000;      // Give up on a piece that has not moved for this long, then retry it.
+const STALL_MS = 10000;      // Give up on a question to the phone after this long, then ask again.
+const MOST = 32, FEW = 2;    // Units of 256 KB in one piece.
+/* After a connection goes silent in the middle of a piece, pieces are small and each gets a new one. */
+let careful = false, patience = 4000;
+/* Safari on a Mac was seen to never pass on the phone's answer to a piece, though the piece had arrived.
+   So the page also asks the phone what it has. Once an answer went missing, it no longer waits for any. */
+let deaf = false;
 const queue = [];
 let running = false, job = null;
 
@@ -665,62 +671,101 @@ async function send(item) {
   try {
     item.key = await fingerprint(file);
   } catch {
-    throw new Error('Safari can no longer read this file. Choose it again.');
+    throw new Error('This browser can no longer read the file. Choose it again.');
   }
+  let before = -1, tries = 0;
   for (;;) {
-    const plan = await begin(item);
-    const length = i => Math.min(plan.chunk, file.size - i * plan.chunk);
-    const missing = plan.missing;
-    item.saved = file.size - missing.reduce((n, i) => n + length(i), 0);
-    going(item);
-    let restart = false;
+    const plan = await begin(item), left = plan.missing;
+    const bytes = (at, n) => Math.min(file.size, (at + n) * plan.unit) - at * plan.unit;
+    const saved = file.size - left.reduce((n, [at, count]) => n + bytes(at, count), 0);
+    // What arrived of pieces that were cut off was sent too.
+    if (before >= 0 && saved > item.saved) moved(saved - item.saved);
+    item.saved = saved;
+    if (saved > before) { going(item); tries = 0; patience = 4000; }
+    else { retrying(item); tries++; patience = Math.min(15000, patience * 1.5); await sleep(Math.min(3000, 400 * tries)); }
+    before = saved;
+    if (!left.length) break;
 
+    let again = false, open = true;
     const worker = async () => {
-      while (missing.length && !restart) {
-        const i = missing.shift();
-        for (let wait = 500; !restart; wait = Math.min(3000, wait * 1.5)) {
-          const status = await put(item, plan, i, length(i));
-          if (status === 200) {
-            item.saved += length(i);
-            going(item);
-            break;
-          }
-          if (status >= 400) { restart = true; break; }
-          retrying(item);
-          await sleep(wait);
-        }
+      while (left.length && !again) {
+        const next = left[0], at = next[0], n = Math.min(careful ? FEW : MOST, next[1]);
+        next[0] += n; next[1] -= n;
+        if (!next[1]) left.shift();
+        let body;
+        // Read into memory first, so that sending doesn't depend on the disk.
+        try { body = await file.slice(at * plan.unit, at * plan.unit + bytes(at, n)).arrayBuffer(); }
+        catch { again = true; throw new Error('This browser can no longer read the file. Choose it again.'); }
+        if (again) return;
+        if (await put(item, plan, at, body) === 200) { item.saved += body.byteLength; going(item); }
+        else again = true;   // Ask the phone what it has.
       }
     };
-    await Promise.all(Array.from({ length: PARALLEL }, worker));
-    if (!restart) break;
-    await sleep(1000);   // The app restarted or lost the file. Ask it again which pieces it has.
+    const heard = arrivals(plan, () => open);
+    try { await Promise.all(Array.from({ length: PARALLEL }, worker)); }
+    finally { open = false; }
+    await heard;
+    if (!again) break;
   }
   item.done = true;
   item.note = size(file.size) + ' sent';
 }
 
-function put(item, plan, i, length) {
+/* Asks the phone which pieces it has while they are being sent. */
+async function arrivals(plan, open) {
+  let had = 0;
+  while (open()) {
+    await sleep(deaf ? 80 : 200);
+    if (!puts.size || !open()) continue;
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 3000);
+    try {
+      const r = await fetch('chunk/' + plan.id, { signal: stop.signal, headers: { 'X-Note': `answers ${deaf ? 'lost' : 'ok'}, connections ${careful ? 'went silent' : 'ok'}` } });
+      if (!r.ok) continue;
+      const { saved, missing } = await r.json(), more = saved > had;
+      had = saved;
+      for (const p of [...puts]) {
+        if (!missing.some(([at, n]) => at < p.to && at + n > p.from)) p.landed();
+        else if (more) p.watch();
+      }
+    } catch { /* Asked again. */ }
+    finally { clearTimeout(timer); }
+  }
+}
+
+function put(item, plan, i, body) {
+  const length = body.byteLength;
   return new Promise(resolve => {
     const xhr = new XMLHttpRequest();
-    const mine = { xhr, at: performance.now() };
-    let last = 0, timer;
+    const mine = { xhr, at: performance.now(), from: i, to: i + Math.ceil(length / plan.unit) };
+    let last = 0, timer, late, over = false;
     puts.add(mine);
-    const watch = () => { mine.at = performance.now(); clearTimeout(timer); timer = setTimeout(() => xhr.abort(), STALL_MS); };
+    const watch = () => { mine.at = performance.now(); clearTimeout(timer); timer = setTimeout(() => { careful = true; xhr.abort(); }, patience); };
     const progress = n => { moved(n - last); last = n; };
+    mine.watch = watch;
+    // The phone has it. The answer should follow at once.
+    mine.landed = () => {
+      const done = () => { end(200); xhr.abort(); };
+      if (deaf) done();
+      else late ||= setTimeout(() => { deaf = true; done(); }, 400);
+    };
     const end = status => {
+      if (over) return;
+      over = true;
       clearTimeout(timer);
+      clearTimeout(late);
       puts.delete(mine);
       progress(status === 200 ? length : 0);   // A lost piece no longer counts as sent.
       item.flying.delete(i);
       resolve(status);
     };
-    xhr.upload.onprogress = e => { watch(); progress(Math.min(length, e.loaded)); item.flying.set(i, last); draw(item); };
+    xhr.upload.onprogress = e => { if (over) return; watch(); progress(Math.min(length, e.loaded)); item.flying.set(i, last); draw(item); };
     xhr.onload = () => end(xhr.status);
     xhr.onerror = xhr.onabort = () => end(0);
     xhr.open('PUT', 'chunk/' + plan.id + '/' + i);
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    if (careful) xhr.setRequestHeader('X-Last', '1');
     watch();
-    xhr.send(item.file.slice(i * plan.chunk, i * plan.chunk + length));
+    xhr.send(body);
   });
 }
 

@@ -12,7 +12,7 @@ import net from 'node:net';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const java = 'C:/Program Files/Android/Android Studio/jbr/bin/java.exe';
 const work = mkdtempSync(join(tmpdir(), 'drop-'));
-const CHUNK = 4 * 1024 * 1024;
+const UNIT = 256 * 1024, CHUNK = 4 * 1024 * 1024, PER = CHUNK / UNIT;
 const children = new Set();
 
 async function launch(folder, shared = [], connect = true) {
@@ -64,7 +64,10 @@ const start = async (s, data, name, key = 'k') => {
   const r = await call(s, 'start', { method: 'POST', body: new URLSearchParams({ key, name, size: data.length, type: '' }) });
   return { status: r.status, ...(await r.json()) };
 };
-const put = (s, id, i, data) => call(s, `chunk/${id}/${i}`, { method: 'PUT', body: data.subarray(i * CHUNK, (i + 1) * CHUNK) });
+/* Pieces of 4 MB, each made of 16 units. */
+const put = (s, id, i, data, headers = {}) => call(s, `chunk/${id}/${i * PER}`, { method: 'PUT', body: data.subarray(i * CHUNK, (i + 1) * CHUNK), headers });
+const units = n => Math.ceil(n / UNIT);
+const pieces = missing => missing.flatMap(([at, n]) => Array.from({ length: Math.ceil(n / PER) }, (_, k) => at / PER + k));
 const hash = b => createHash('sha256').update(b).digest('hex');
 
 test('nothing works until both sides agree, and the link is used up', async () => {
@@ -127,7 +130,7 @@ test('three wrong numbers end the request', async () => {
 test('receives a file out of order and in parallel, byte for byte', async () => {
   const folder = join(work, 'a'), s = await launch(folder), data = randomBytes(CHUNK * 5 + 12345);
   const p = await start(s, data, 'video.mov');
-  assert.deepEqual(p.missing, [0, 1, 2, 3, 4, 5]);
+  assert.deepEqual(p.missing, [[0, units(data.length)]]);
   await Promise.all([5, 3, 1, 0, 4, 2].map(async i => assert.equal((await put(s, p.id, i, data)).status, 200)));
   assert.equal(hash(readFileSync(join(folder, 'video.mov'))), hash(data));
   assert.equal((await put(s, p.id, 2, data)).status, 200, 'a late retry after the file finished is harmless');
@@ -143,18 +146,23 @@ test('continues after the connection drops mid-piece and after the server is kil
   await put(s, p.id, 3, data);
   await new Promise(done => {
     const c = net.connect(s.port, '127.0.0.1', () => {
-      c.write(`PUT /tok/chunk/${p.id}/1 HTTP/1.1\r\nHost: x\r\nCookie: ${s.cookie}\r\nContent-Length: ${CHUNK}\r\n\r\n`);
+      c.write(`PUT /tok/chunk/${p.id}/${PER} HTTP/1.1\r\nHost: x\r\nCookie: ${s.cookie}\r\nContent-Length: ${CHUNK}\r\n\r\n`);
       c.write(data.subarray(CHUNK, CHUNK + 1000000), () => setTimeout(() => { c.destroy(); done(); }, 200));
     });
   });
-  assert.deepEqual((await start(s, data, 'big.bin')).missing, [1, 2, 4], 'the cut-off piece is not counted');
+  const kept = Math.floor(1000000 / UNIT), rest = [[PER + kept, 2 * PER - kept], [4 * PER, 1]];
+  assert.deepEqual((await start(s, data, 'big.bin')).missing, rest, 'whole units before the cut are kept');
+  assert.deepEqual(await (await call(s, `chunk/${p.id}`)).json(), { saved: 2 * CHUNK + kept * UNIT, missing: rest }, 'the page can ask what arrived');
+  assert.equal((await call(s, 'chunk/nope')).status, 404);
   await s.kill();
   s = await launch(folder);
   assert.equal((await put(s, p.id, 1, data)).status, 404, 'a restarted server asks the page to start again');
   const again = await start(s, data, 'big.bin');
   assert.equal(again.id, p.id);
-  assert.deepEqual(again.missing, [1, 2, 4]);
-  for (const i of again.missing) await put(s, p.id, i, data);
+  assert.deepEqual(again.missing, rest);
+  const part = await call(s, `chunk/${p.id}/${rest[0][0]}`, { method: 'PUT', body: data.subarray(rest[0][0] * UNIT, 2 * CHUNK), headers: { 'x-last': '1' } });
+  assert.equal(part.headers.get('connection'), 'close', 'a page that met a stall gets a new connection for each piece');
+  for (const i of [2, 4]) assert.equal((await put(s, p.id, i, data)).status, 200);
   assert.equal(hash(readFileSync(join(folder, 'big.bin'))), hash(data));
 });
 
@@ -208,8 +216,8 @@ test('disconnecting stops everything, and a new connection continues the file', 
   assert.equal(await join2(s), 'allowed');
   assert.deepEqual((await (await call(s, 'files')).json()).files, []);
   const again = await start(s, data, 'trip.mov');
-  assert.deepEqual(again.missing, [1, 2]);
-  for (const i of again.missing) await put(s, again.id, i, data);
+  assert.deepEqual(again.missing, [[PER, 2 * PER]]);
+  for (const i of [1, 2]) await put(s, again.id, i, data);
   assert.equal(hash(readFileSync(join(folder, 'trip.mov'))), hash(data));
 });
 
@@ -223,7 +231,7 @@ test('accepts batch totals and an end marker', async () => {
 test('server itself is much faster than the 34 MB/s goal', async () => {
   const s = await launch(join(work, 'e')), data = randomBytes(CHUNK * 64);
   const p = await start(s, data, 'speed.bin');
-  const t = performance.now(), todo = [...p.missing];
+  const t = performance.now(), todo = pieces(p.missing);
   await Promise.all([1, 2, 3, 4].map(async () => { while (todo.length) await put(s, p.id, todo.shift(), data); }));
   const rate = data.length / 1000 / (performance.now() - t);
   console.log(`localhost: ${rate.toFixed(0)} MB/s`);

@@ -13,16 +13,20 @@ import java.util.BitSet
 import java.util.Properties
 import java.util.concurrent.ConcurrentHashMap
 
-const val CHUNK_SIZE = 4 * 1024 * 1024
+/** A file is saved in units of this size. What arrived of a request that was cut off is kept, unit by unit. */
+const val UNIT = 256 * 1024
+
+/** The most that one request may carry. */
+const val MAX_PIECE = 8 * 1024 * 1024
 
 /**
- * Files being received. Each file has a small record on disk listing the pieces already saved,
+ * Files being received. Each file has a small record on disk listing the units already saved,
  * so a transfer continues after a dropped connection, a page reload or an app restart.
  */
 class Uploads(private val storage: Storage, private val stateDir: File) {
 
     inner class Upload(val id: String, val name: String, val size: Long, val location: String) {
-        val chunkCount = ((size + CHUNK_SIZE - 1) / CHUNK_SIZE).toInt()
+        val chunkCount = ((size + UNIT - 1) / UNIT).toInt()
         val saved = BitSet(chunkCount)
         var finished = false
             private set
@@ -30,16 +34,33 @@ class Uploads(private val storage: Storage, private val stateDir: File) {
         lateinit var transfer: Transfer
 
         fun chunkLength(index: Int): Int =
-            minOf(CHUNK_SIZE.toLong(), size - index.toLong() * CHUNK_SIZE).toInt()
+            minOf(UNIT.toLong(), size - index.toLong() * UNIT).toInt()
 
+        @Synchronized
         fun savedBytes(): Long {
             var total = 0L
             for (i in 0 until chunkCount) if (saved[i]) total += chunkLength(i)
             return total
         }
 
+        /** What is still to come, as pairs of a first unit and a number of units. */
         @Synchronized
-        fun missing(): List<Int> = (0 until chunkCount).filter { !saved[it] }
+        fun missing(): List<Pair<Int, Int>> = buildList {
+            var from = saved.nextClearBit(0)
+            while (from < chunkCount) {
+                val next = saved.nextSetBit(from).let { if (it < 0) chunkCount else it }
+                add(from to next - from)
+                from = saved.nextClearBit(next)
+            }
+        }
+
+        /** How many units a request of [length] bytes from unit [first] holds, or 0 when it doesn't fit. */
+        fun unitsIn(first: Int, length: Long): Int {
+            if (first !in 0 until chunkCount || length !in 1..MAX_PIECE.toLong()) return 0
+            val count = ((length + UNIT - 1) / UNIT).toInt()
+            val whole = first + count <= chunkCount && (count - 1L) * UNIT + chunkLength(first + count - 1) == length
+            return if (whole) count else 0
+        }
 
         @Synchronized
         private fun has(index: Int) = saved[index]
@@ -48,20 +69,24 @@ class Uploads(private val storage: Storage, private val stateDir: File) {
         private fun channel(): FileChannel = channel
             ?: (storage.open(location) ?: throw IOException("The unfinished file is gone")).also { channel = it }
 
-        /** Saves one piece straight from the network. Throws if the connection drops part-way. */
-        fun receive(index: Int, input: InputStream) {
+        /** Saves units straight from the network. If the connection drops, the whole units before that stay. */
+        fun receive(first: Int, count: Int, input: InputStream) {
+            for (index in first until first + count) receive(index, input)
+        }
+
+        private fun receive(index: Int, input: InputStream) {
             val length = chunkLength(index)
             val buffer = BUFFERS.get()!!
-            // A retry of a piece that did arrive: read it so the connection stays usable, then ignore it.
+            // A retry of a unit that did arrive: read it so the connection stays usable, then ignore it.
             val out = if (finished || has(index)) null else channel()
             var done = 0
             try {
                 while (done < length) {
                     val n = input.read(buffer, 0, minOf(buffer.size, length - done))
-                    if (n < 0) throw IOException("Connection closed during piece $index")
+                    if (n < 0) throw IOException("Connection closed during unit $index")
                     if (out != null) {
                         val bytes = ByteBuffer.wrap(buffer, 0, n)
-                        var position = index.toLong() * CHUNK_SIZE + done
+                        var position = index.toLong() * UNIT + done
                         while (bytes.hasRemaining()) position += out.write(bytes, position)
                         transfer.add(n.toLong())
                     }
@@ -77,7 +102,7 @@ class Uploads(private val storage: Storage, private val stateDir: File) {
         @Synchronized
         private fun markSaved(index: Int, length: Int) {
             if (saved[index]) {
-                // Two connections delivered the same piece.
+                // Two connections delivered the same unit.
                 transfer.undo(length.toLong())
                 return
             }
@@ -125,7 +150,7 @@ class Uploads(private val storage: Storage, private val stateDir: File) {
     @Synchronized
     fun start(key: String, rawName: String, mime: String, size: Long): Upload {
         val name = safeName(rawName)
-        val id = sha256("$key|$name|$size")
+        val id = sha256("$key|$name|$size|$UNIT")
         uploads[id]?.let { if (storage.exists(it.location)) return it }
 
         val upload = load(id) ?: run {
