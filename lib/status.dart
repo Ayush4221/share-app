@@ -270,6 +270,9 @@ class Status {
   /// Joined to the hotspot of an iPhone, which always hands out these addresses.
   bool get onHotspot => hosts.isNotEmpty && Uri.parse(hosts.first).host.startsWith('172.20.10.');
 
+  /// This phone is the hotspot. Then it isn't joined to any Wi-Fi itself.
+  bool get isHotspot => hosts.isNotEmpty && !onHotspot && frequency <= 0;
+
   String get where => hosts.isEmpty
       ? 'No Wi-Fi'
       : onHotspot

@@ -10,6 +10,12 @@ object Addresses {
     // Wi-Fi, hotspot (swlan/ap/softap) and USB. Leaves out mobile data (rmnet) and VPNs (tun).
     private val LOCAL = Regex("^(wlan|swlan|ap|softap|wifi|p2p|br|eth|rndis|usb|ncm)\\d*.*")
 
+    private val WIFI = Regex("^(wlan|swlan|ap|softap|wifi)\\d*.*")
+
+    /** This phone's address on its own hotspot, or null when that is off. [joined] is its address on another Wi-Fi. */
+    fun hotspot(joined: String?): InetAddress? =
+        list { WIFI.matches(it.name) }.firstOrNull { it is Inet4Address && it.isSiteLocalAddress && host(it) != joined }
+
     fun list(accept: (NetworkInterface) -> Boolean = { LOCAL.matches(it.name) }): List<InetAddress> =
         NetworkInterface.getNetworkInterfaces().toList()
             .filter { it.isUp && !it.isLoopback && accept(it) }

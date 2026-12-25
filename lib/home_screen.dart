@@ -493,10 +493,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                               status: s,
                               palette: palette,
                               connected: s.connected && stage != Stage.asking,
-                              onNetwork: () => _sheet<void>(
-                                palette,
-                                NetworkSheet(status: s, palette: palette, onSettings: () => _phone.invokeMethod<void>('wifiSettings')),
-                              ),
+                              onNetwork: _network,
                               onDisconnect: () => _disconnect(palette),
                             ),
                           ),
@@ -615,6 +612,21 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
   }
 
+  void _wifiSettings() => _phone.invokeMethod<void>('wifiSettings');
+  void _hotspotSettings() => _phone.invokeMethod<void>('hotspotSettings');
+
+  /// Follows the network while it is open, because a hotspot can be turned on meanwhile.
+  void _network() {
+    final palette = _colours.value;
+    _sheet<void>(
+      palette,
+      ValueListenableBuilder(
+        valueListenable: _status,
+        builder: (_, s, _) => NetworkSheet(status: s, palette: palette, onWifi: _wifiSettings, onHotspot: _hotspotSettings),
+      ),
+    );
+  }
+
   Widget _buttons(Stage stage, Palette palette) {
     final idle = stage == Stage.connected || stage == Stage.received || stage == Stage.sent;
     final BarButton send = (text: 'Send files', filled: idle, onTap: _pick);
@@ -631,7 +643,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       main: switch (stage) {
         Stage.problem => null,
         Stage.home => (text: 'New connection', filled: true, onTap: _invite),
-        Stage.join => (text: 'Open Wi-Fi settings', filled: true, onTap: () => _phone.invokeMethod<void>('wifiSettings')),
+        Stage.join => (text: 'Choose a network', filled: true, onTap: _network),
         Stage.code => (text: 'Cancel', filled: false, onTap: cancel),
         Stage.asking => (text: 'Decline', filled: false, onTap: () => _tell('decline', _status.value.code)),
         _ => send,
@@ -681,10 +693,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       case Stage.join:
         return _Words(
           palette: palette,
-          title: "Join the iPhone's hotspot",
+          title: 'Get both on one network',
           body: const [
-            'On the iPhone, open Settings, Personal Hotspot and turn on Allow Others to Join.',
-            'Turn off Maximize Compatibility there. It limits the speed.',
+            "With a Mac or another computer, turn on this phone's hotspot and join it there.",
+            "With an iPhone, turn on its Personal Hotspot and join it here. Turn off Maximize Compatibility there.",
           ],
         );
       case Stage.code:
@@ -692,11 +704,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         return _Words(
           palette: palette,
           title: 'Scan this with the other device',
-          body: const ['Its camera opens the link. Each code works once. On a computer, type this address:'],
+          body: [
+            if (s.isHotspot) "First join this phone's hotspot on the other device.",
+            'Its camera opens the link. Each code works once. On a computer, type this address:',
+          ],
           address: _url,
           more: ready == 0 ? null : (ready == 1 ? '1 file is ready to send.' : '$ready files are ready to send.'),
-          action: s.urls.length > 1 ? "Page won't open? Try another address" : null,
-          onAction: _nextAddress,
+          action: s.networkLevel == 2 && !s.isHotspot || s.slowBand ? 'Go faster with a hotspot' : null,
+          onAction: _network,
+          second: s.urls.length > 1 ? "Page won't open? Try another address" : null,
+          onSecond: _nextAddress,
         );
       case Stage.connected:
         return _Words(
@@ -858,6 +875,8 @@ class _Words extends StatelessWidget {
     this.more,
     this.action,
     this.onAction,
+    this.second,
+    this.onSecond,
   });
 
   final Palette palette;
@@ -872,6 +891,8 @@ class _Words extends StatelessWidget {
   final String? more;
   final String? action;
   final VoidCallback? onAction;
+  final String? second;
+  final VoidCallback? onSecond;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -892,6 +913,7 @@ class _Words extends StatelessWidget {
         ),
       if (more != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(more!)),
       if (action != null) TextLink(action!, onTap: onAction!),
+      if (second != null) TextLink(second!, onTap: onSecond!, padding: EdgeInsets.fromLTRB(0, action == null ? 14 : 6, 0, 14)),
     ],
   );
 }

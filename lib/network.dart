@@ -20,14 +20,14 @@ extension NetworkAdvice on Status {
       : 2;
 
   String get networkAdvice {
-    if (hosts.isEmpty) return "Turn on Personal Hotspot on the iPhone and join it here, or put both devices on one Wi-Fi.";
+    if (hosts.isEmpty) return 'A hotspot is fastest: files go straight from one device to the other. One shared Wi\u2011Fi works too.';
     if (onHotspot) {
       return slowBand
           ? 'To go faster, turn off Maximize Compatibility in Personal Hotspot on the iPhone. Then join again.'
           : 'This is the fastest way. Files go straight from one device to the other.';
     }
-    if (frequency <= 0) return 'Files go straight from one device to the other.';
-    return "Files pass through the router. To go faster, turn on the iPhone's hotspot and join it here, so they go straight across.";
+    if (isHotspot) return 'Join it on the other device. Files then go straight across, without a router in between.';
+    return 'Files pass through the router, so everything is sent twice. With a hotspot they go straight across.';
   }
 }
 
@@ -74,18 +74,24 @@ class _MarkPainter extends CustomPainter {
 
 /// The way the files take, how fast it can be, and what would be faster.
 class NetworkSheet extends StatelessWidget {
-  const NetworkSheet({super.key, required this.status, required this.palette, required this.onSettings});
+  const NetworkSheet({super.key, required this.status, required this.palette, required this.onWifi, required this.onHotspot});
 
   final Status status;
   final Palette palette;
-  final VoidCallback onSettings;
+  final VoidCallback onWifi;
+  final VoidCallback onHotspot;
 
   @override
   Widget build(BuildContext context) {
     final s = status;
-    final best = s.networkLevel == 3 || s.hosts.isNotEmpty && s.frequency <= 0;
+    final best = s.networkLevel == 3;
     final soft = TextStyle(color: palette.soft);
     void close() => Navigator.pop(context);
+    void leave(VoidCallback to) {
+      close();
+      to();
+    }
+
     return SheetBody(
       palette: palette,
       children: [
@@ -123,6 +129,28 @@ class NetworkSheet extends StatelessWidget {
         const SizedBox(height: 8),
         Text(s.networkAdvice),
         const SizedBox(height: 8),
+        if (s.isHotspot) ...[
+          const Text('If it is slow, turn on 5 GHz in the hotspot settings, or turn off Extend compatibility.'),
+          const SizedBox(height: 8),
+          Text("The other device uses this phone's mobile data while it is joined.", style: soft),
+          const SizedBox(height: 8),
+        ] else if (!best) ...[
+          const SizedBox(height: 10),
+          _Choice(
+            title: "Use this phone's hotspot",
+            text: 'Best with a Mac or another computer. Turn it on, then join it there.',
+            palette: palette,
+            onTap: () => leave(onHotspot),
+          ),
+          _Choice(
+            title: "Join the iPhone's hotspot",
+            text: 'Best with an iPhone. Turn on Personal Hotspot there, then join it here.',
+            palette: palette,
+            onTap: () => leave(onWifi),
+          ),
+          Container(height: .9, color: palette.ink),
+          const SizedBox(height: 14),
+        ],
         Text(
           s.connected && !best
               ? 'Changing the network ends this connection.'
@@ -132,21 +160,67 @@ class NetworkSheet extends StatelessWidget {
         const SizedBox(height: 22),
         ButtonBar2(
           palette: palette,
-          main: best
-              ? (text: 'Close', filled: true, onTap: close)
-              : (
-                  text: 'Open Wi-Fi settings',
-                  filled: true,
-                  onTap: () {
-                    close();
-                    onSettings();
-                  },
-                ),
-          other: best ? null : (text: 'Close', filled: false, onTap: close),
+          main: s.isHotspot
+              ? (text: 'Hotspot settings', filled: true, onTap: () => leave(onHotspot))
+              : (text: 'Close', filled: best, onTap: close),
+          other: s.isHotspot ? (text: 'Close', filled: false, onTap: close) : null,
         ),
       ],
     );
   }
+}
+
+/// A way to go faster, with an arrow because it leads out of the app.
+class _Choice extends StatelessWidget {
+  const _Choice({required this.title, required this.text, required this.palette, required this.onTap});
+
+  final String title;
+  final String text;
+  final Palette palette;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Pressable(
+    onTap: onTap,
+    child: Container(
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: palette.ink, width: .9)),
+      ),
+      padding: const EdgeInsets.symmetric(vertical: 13),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+                Text(text, style: TextStyle(color: palette.soft)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 14),
+          CustomPaint(size: const Size(22, 12), painter: _ArrowPainter(palette)),
+        ],
+      ),
+    ),
+  );
+}
+
+class _ArrowPainter extends CustomPainter {
+  _ArrowPainter(this.palette);
+
+  final Palette palette;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final y = size.height / 2;
+    Pen(canvas, palette.ink, palette.paper)
+      ..line(trace([Offset(0, y), Offset(size.width - 6, y)], close: false), w: 1.4, butt: true)
+      ..fill(trace([Offset(size.width, y), Offset(size.width - 9, y - 4), Offset(size.width - 9, y + 4)]), palette.ink);
+  }
+
+  @override
+  bool shouldRepaint(_ArrowPainter old) => old.palette != palette;
 }
 
 /// Two devices and what lies between them: nothing, or a router.
@@ -166,7 +240,7 @@ class _WayPainter extends CustomPainter {
     drawDevice(pen, const Iso.lying(.46, 294, 24), status.connected ? Device.of(status.device) : Device.iphone, solid: linked ? 1 : 0);
     if (!linked) return;
     double part(double from, double to) => penStroke.transform(seg(from, to, t));
-    if (status.onHotspot || status.frequency <= 0) {
+    if (status.onHotspot || status.isHotspot) {
       _way(pen, const Offset(96, 64), const Offset(240, 64), part(.1, .8));
       return;
     }

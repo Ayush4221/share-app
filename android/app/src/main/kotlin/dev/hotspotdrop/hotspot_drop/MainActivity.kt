@@ -109,6 +109,10 @@ class MainActivity : FlutterActivity() {
                 startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
                 result.success(null)
             }
+            "hotspotSettings" -> {
+                hotspotSettings()
+                result.success(null)
+            }
             "open" -> result.success(open(Uri.parse(call.arguments as String)))
             "thumbnail" -> inBackground(result) { thumbnail(Uri.parse(call.arguments as String)) }
             "recent" -> inBackground(result) {
@@ -121,6 +125,14 @@ class MainActivity : FlutterActivity() {
             }
             else -> result.notImplemented()
         }
+    }
+
+    /** Android lets no app turn the hotspot on, so this opens its page. Not every phone has the first one. */
+    private fun hotspotSettings() {
+        for (page in listOf("com.android.settings.WIFI_TETHER_SETTINGS", "android.settings.TETHER_SETTINGS", Settings.ACTION_WIRELESS_SETTINGS)) {
+            if (runCatching { startActivity(Intent(page)) }.isSuccess) return
+        }
+        runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) }
     }
 
     /** Straight to the folder with the received files. Without a files app that can do that, to Downloads. */
@@ -173,10 +185,14 @@ class MainActivity : FlutterActivity() {
         val s = Receiver.server
         val disk = StatFs(Environment.getDataDirectory().path)
         @Suppress("DEPRECATION") val link = wifi.connectionInfo
+        @Suppress("DEPRECATION") val joined = link?.ipAddress?.takeIf { it != 0 }
+            ?.let { ip -> (0..3).joinToString(".") { (ip shr it * 8 and 0xff).toString() } }
+        // With both a hotspot and another Wi-Fi, the hotspot is the direct way, so its address comes first.
+        val hotspot = Addresses.hotspot(joined)?.let(Addresses::host)
         return mapOf(
             "error" to Receiver.error,
             "hosts" to if (s == null) emptyList()
-            else Addresses.list().map { "http://${Addresses.host(it)}:${s.port}" },
+            else Addresses.list().map(Addresses::host).sortedBy { it != hotspot }.map { "http://$it:${s.port}" },
             "link" to s?.door?.link,
             "asking" to s?.door?.asking?.let { mapOf("code" to it.code, "device" to it.device, "wrong" to it.wrong) },
             "guest" to s?.door?.guest?.let {
@@ -184,9 +200,10 @@ class MainActivity : FlutterActivity() {
             },
             "freeBytes" to disk.availableBytes,
             "totalBytes" to disk.totalBytes,
-            // Zero or less when this phone is not joined to a Wi-Fi network, such as when it is the hotspot.
-            "frequency" to (link?.frequency ?: 0),
-            "linkSpeed" to (link?.linkSpeed ?: 0),
+            // Zero or less when this phone is not joined to a Wi-Fi network, or is the hotspot itself.
+            // Apps can't see which band their own hotspot uses.
+            "frequency" to (link?.frequency?.takeIf { hotspot == null } ?: 0),
+            "linkSpeed" to (link?.linkSpeed?.takeIf { hotspot == null } ?: 0),
             "changes" to Receiver.changes,
             "batch" to s?.batch,
             "transfers" to (s?.snapshots()?.map {

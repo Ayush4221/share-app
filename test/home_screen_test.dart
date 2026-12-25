@@ -134,8 +134,15 @@ void main() {
 
   testWidgets('asks to join the hotspot when there is no network', (tester) async {
     await _open(tester, {'hosts': <String>[], 'link': 'abc'});
-    expect(find.text("Join the iPhone's hotspot"), findsOneWidget);
+    expect(find.text('Get both on one network'), findsOneWidget);
     await _shot(tester, '1-join');
+    await tester.tap(find.text('Choose a network'));
+    await _wait(tester, 2);
+    await _shot(tester, '1b-choose-network');
+    await tester.tap(find.text("Use this phone's hotspot"));
+    await _wait(tester, 1);
+    expect(_calls.last.method, 'hotspotSettings');
+    expect(find.text("Use this phone's hotspot"), findsNothing);
   });
 
   testWidgets('code, connection, transfer and result, in one run', (tester) async {
@@ -278,10 +285,43 @@ void main() {
     await _wait(tester, 2);
     expect(find.textContaining('pass through the router'), findsOneWidget);
     await _shot(tester, '0d-network-shared');
-    await tester.tap(find.text('Open Wi-Fi settings'));
+    await tester.tap(find.text("Join the iPhone's hotspot"));
     await _wait(tester, 1);
     expect(_calls.map((c) => c.method), contains('wifiSettings'));
     expect(find.textContaining('pass through the router'), findsNothing);
+  });
+
+  testWidgets('the link follows when this phone becomes the hotspot', (tester) async {
+    final shared = _ready({
+      'hosts': ['http://192.168.1.7:8080'],
+      'link': 'k7mq2xw9hd4p',
+    });
+    await _open(tester, shared);
+    await _wait(tester, 1);
+    await tester.ensureVisible(find.text('Go faster with a hotspot'));
+    await _wait(tester, .5);
+    await _shot(tester, '2c-code-shared');
+    await tester.tap(find.text('Go faster with a hotspot'));
+    await _wait(tester, 2);
+    expect(find.text("Use this phone's hotspot"), findsOneWidget);
+
+    // The hotspot is turned on while the sheet is open.
+    _status = {
+      ...shared,
+      'hosts': ['http://10.20.30.40:8080'],
+      'frequency': 0,
+      'linkSpeed': 0,
+    };
+    await _wait(tester, 2);
+    expect(find.text("This phone's hotspot"), findsOneWidget);
+    expect(find.textContaining('mobile data'), findsOneWidget);
+    await _shot(tester, '0e-network-own-hotspot');
+    await tester.tap(find.text('Close'));
+    await _wait(tester, 1);
+    expect(find.text('http://10.20.30.40:8080/k7mq2xw9hd4p/'), findsOneWidget);
+    expect(find.textContaining("First join this phone's hotspot"), findsOneWidget);
+    expect(find.text('Go faster with a hotspot'), findsNothing);
+    await _shot(tester, '2d-code-own-hotspot');
   });
 
   testWidgets('sending in dark mode, then disconnecting', (tester) async {
