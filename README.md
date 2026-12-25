@@ -1,0 +1,62 @@
+# Hotspot Drop
+
+Sends files between an iPhone and an Android phone over Wi-Fi. The Android phone runs a small
+server and shows a QR code; the iPhone uses a page in Safari and installs nothing.
+
+## Not yet confirmed
+
+1. Whether Safari can reach a phone that has joined that same iPhone's hotspot.
+2. The speed between real phones. The goal is 1 GB in 30 seconds, about 34 MB/s.
+3. The Android app runs on a vivo V2030 (Android 12). It received a 42 MB PDF from Safari on a Mac over shared Wi-Fi, with long pauses whose cause is not confirmed.
+4. Receiving continues in the background on Android (`DropService.kt`), with a notification. It stops after 5 idle minutes. A real transfer in the background is not tested yet. An iPhone suspends Safari in the background, so the page there must stay open. Only an iPhone app could change that.
+
+## Connecting
+
+Nothing is saved between connections. `core/Door.kt` holds the rules:
+
+1. New connection on the phone makes a random link. It closes after 5 minutes, or once it has been used.
+2. The other device opens it and taps Connect. The phone then shows a 4-digit number, which it never sends.
+3. Typing that number on the other device lets in that one browser. Three wrong tries, 2 minutes or Decline end the request. The link alone gives no access, and only one device can be connected.
+4. Disconnect works on both sides. Closing the app also ends the connection, unless a file is still moving. Leaving the app for the home screen does not, so that transfers can continue; an idle connection then ends after 5 minutes.
+
+## Test 1: can Safari reach the hotspot guest?
+
+A laptop can stand in for the Android phone:
+
+1. iPhone: Settings, Personal Hotspot. Turn on Allow Others to Join, turn off Maximize Compatibility.
+2. Join that hotspot from the laptop.
+3. Run `powershell -ExecutionPolicy Bypass -File tools\laptop\test.ps1`
+4. Open the printed address in Safari. `REACHED` appears here if it works.
+5. To go on, tap Connect in Safari, then type the `allow` line shown in the terminal.
+
+Then repeat it with the Android app, which is the result that counts. If it fails, use the app
+unchanged with both phones on one 5 GHz Wi-Fi, then with the Android phone's own hotspot.
+
+## Layout
+
+- `android/app/src/main/kotlin/dev/hotspotdrop/core`: the server. No Android code, so it runs on a computer.
+- `android/app/src/main/kotlin/dev/hotspotdrop/hotspot_drop`: Android storage, file picker and Flutter bridge.
+- `android/app/src/main/assets/index.html`: the Safari page.
+- `lib/scene.dart`: what the drawing shows and how it moves. `lib/drawing.dart`: the line drawings. `lib/home_screen.dart`: the one screen.
+- The page holds the same drawing in JavaScript, so a change to one belongs in the other. `design/MOTION.md` says what each movement means.
+
+## Build
+
+    powershell -ExecutionPolicy Bypass -File tools\build-apk.ps1
+
+The app is written to `build/app/outputs/flutter-apk/app-release.apk`. It is signed with a debug key, for testing only.
+
+## Checks
+
+    powershell -ExecutionPolicy Bypass -File tools\laptop\build.ps1
+    node --test tools/test/server.test.mjs
+    node tools/test/page.mjs iphone
+    node tools/test/page.mjs mac
+    E:\dev-tools\flutter\bin\flutter test
+
+## Known limits
+
+- Safari pauses the page when the iPhone locks or switches apps. It continues on return.
+- After a page reload the iPhone must choose the same file again; only missing pieces are sent.
+- Downloads on the iPhone go to Files, not Photos.
+- The connection is plain HTTP. Approval decides who may connect, but does not encrypt the files: that is left to the Wi-Fi. Use a hotspot or a Wi-Fi you trust.

@@ -1,0 +1,928 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121212" media="(prefers-color-scheme: dark)">
+<title>Hotspot Drop</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cstyle%3E@media(prefers-color-scheme:dark){path{fill:%23fff}}%3C/style%3E%3Cpath fill='%23111' fill-rule='evenodd' d='M21.5,10.5H32.5A12.5,12.5 0 0 1 45,23V77A12.5,12.5 0 0 1 32.5,89.5H21.5A12.5,12.5 0 0 1 9,77V23A12.5,12.5 0 0 1 21.5,10.5zM21.5,17.5H32.5A5.5,5.5 0 0 1 38,23V77A5.5,5.5 0 0 1 32.5,82.5H21.5A5.5,5.5 0 0 1 16,77V23A5.5,5.5 0 0 1 21.5,17.5zM67.5,10.5H78.5A12.5,12.5 0 0 1 91,23V77A12.5,12.5 0 0 1 78.5,89.5H67.5A12.5,12.5 0 0 1 55,77V23A12.5,12.5 0 0 1 67.5,10.5zM55,40H74V60H55z'/%3E%3Cpath fill='%23111' d='M27,40H55.2V60H27z'/%3E%3C/svg%3E">
+<style>
+  /* One ink on one paper. The only colour is the user's own pictures. */
+  :root { --ink:#111; --paper:#fff; --soft:#444; --veil:rgba(0,0,0,.22); --glass:rgba(255,255,255,.52); --reading:rgba(255,255,255,.82); --edge:rgba(17,17,17,.2); --shade:0 8px 28px rgba(0,0,0,.15); --travel:cubic-bezier(.45,0,.1,1); --arrive:cubic-bezier(.16,1,.3,1); }
+  @media (prefers-color-scheme:dark) { :root { --ink:#f2f2f0; --paper:#121212; --soft:#c4c4c1; --veil:rgba(0,0,0,.5); --glass:rgba(35,35,35,.66); --reading:rgba(35,35,35,.82); --edge:rgba(242,242,240,.26); --shade:0 8px 28px rgba(0,0,0,.5); } }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  ::selection { background:var(--ink); color:var(--paper); }
+  html { height:100%; background:var(--paper); }
+  body { margin:0; min-height:100%; color:var(--ink); font:16px/1.4 "Helvetica Neue", Helvetica, Roboto, Arial, sans-serif;
+         -webkit-text-size-adjust:100%; overscroll-behavior:none; }
+  /* Clear glass over the canvas. The tint keeps its words readable over anything that scrolls below. */
+  nav, dialog, header { background:var(--glass); -webkit-backdrop-filter:blur(16px) saturate(1.5); backdrop-filter:blur(16px) saturate(1.5); }
+  @media (prefers-reduced-transparency:reduce) { :root { --glass:var(--paper); --reading:var(--paper); } }
+  @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) { :root { --glass:var(--paper); --reading:var(--paper); } }
+  dialog { background:var(--reading); }
+  main { display:flex; flex-direction:column; min-height:100vh; min-height:100dvh; padding:0 24px calc(env(safe-area-inset-bottom) + 100px); }
+  /* The canvas fades out beyond the bar, so no half lines show there. */
+  body::before { content:""; position:fixed; z-index:1; inset:0 0 auto; height:calc(env(safe-area-inset-top) + 30px); background:linear-gradient(var(--paper) 30%, transparent); pointer-events:none; }
+  header { position:sticky; top:calc(env(safe-area-inset-top) + 6px); z-index:2; margin:calc(env(safe-area-inset-top) + 6px) -12px 0; padding:0 18px 0 16px; border:1px solid var(--edge); border-radius:30px; box-shadow:var(--shade); display:flex; align-items:center; gap:9px; min-height:56px; font-size:15px; }
+  #mark { flex:none; width:26px; height:26px; fill:var(--ink); }
+  h1 { flex:1; font-size:15px; font-weight:600; margin:0; overflow-wrap:anywhere; }
+  .link { flex:none; font:inherit; font-weight:600; color:inherit; background:none; border:0; padding:13px 0; margin-left:7px; cursor:pointer;
+          text-decoration:underline; text-decoration-thickness:1px; text-underline-offset:4px; }
+  #draw { position:relative; margin:0 -24px; height:min(89.74vw, 41vh); flex:none; }
+  #draw canvas { position:absolute; inset:0; width:100%; height:100%; }
+  #words { flex:1 0 auto; padding-bottom:20px; }
+  h2 { font-size:30px; line-height:1.12; font-weight:600; letter-spacing:-.027em; margin:0 0 10px; overflow-wrap:anywhere; }
+  p { margin:0; color:var(--soft); }
+  #code { position:relative; max-width:360px; margin:4px 0 14px; }
+  #code svg { display:block; width:100%; overflow:visible; }
+  /* The field itself is unseen. Its digits are written above, by the same pen as on the phone. */
+  #code input { position:absolute; inset:0; width:100%; height:100%; padding:0; border:0; margin:0; opacity:0; font-size:40px; cursor:pointer; }
+  #code path { fill:none; stroke:var(--ink); stroke-width:6; stroke-linecap:round; stroke-linejoin:round; }
+  #code .new { stroke-dasharray:1 2; animation:write .4s cubic-bezier(.5,.05,.3,1) both; }
+  #code .slot { stroke-width:2; stroke-linecap:butt; stroke-dasharray:7 6; }
+  #code .slot.here { stroke-width:2; stroke-dasharray:none; }
+  #code:focus-within .slot.here { stroke-width:5; }
+  #code .slot.done { stroke-width:2; stroke-dasharray:none; }
+  #code.wrong { animation:wrong .42s ease-out; }
+  @keyframes wrong { 20% { transform:translateX(-9px); } 45% { transform:translateX(7px); } 70% { transform:translateX(-4px); } }
+  @keyframes write { from { stroke-dashoffset:1.02; } to { stroke-dashoffset:0; } }
+  #speed { display:flex; align-items:baseline; height:80px; font-size:80px; line-height:80px; font-weight:600; letter-spacing:-.04em; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  #speed small { font-size:22px; letter-spacing:0; margin-left:9px; }
+  .digit { position:relative; display:inline-block; height:80px; overflow:hidden; vertical-align:top; }
+  .digit span { display:block; }
+  .digit span + span { position:absolute; inset:0; }
+  .digit .in { animation:in .26s var(--travel) both; } .digit .out { animation:out .26s var(--travel) both; }
+  @keyframes in { from { transform:translateY(100%); } } @keyframes out { to { transform:translateY(-100%); } }
+  #facts { display:flex; justify-content:space-between; gap:16px; border-top:.9px solid var(--ink); margin-top:6px; padding-top:12px; font-size:17px; font-weight:600; font-variant-numeric:tabular-nums; }
+  #doing { overflow-wrap:anywhere; } #time { flex:none; }
+  #detail { font-variant-numeric:tabular-nums; }
+  .over #speed, .over #time { display:none; }
+  .over #facts { border:0; margin:0 0 10px; padding:0; }
+  .over #doing { font-size:30px; line-height:1.12; letter-spacing:-.027em; }
+  .enter { animation:rise .48s .08s var(--arrive) both; }
+  @keyframes rise { from { opacity:0; transform:translateY(12px); } }
+  nav { position:fixed; z-index:3; left:12px; right:12px; bottom:calc(env(safe-area-inset-bottom) + 12px); display:flex; gap:10px; padding:10px; border:1px solid var(--edge); border-radius:40px; box-shadow:var(--shade); touch-action:manipulation; user-select:none; -webkit-user-select:none; }
+  .pill { flex:1 1 0; min-width:0; min-height:56px; display:flex; align-items:center; justify-content:center; padding:8px 14px; font:inherit; font-size:17px; line-height:1.2; font-weight:600; text-align:center;
+          color:var(--ink); background:transparent; border:1.5px solid var(--ink); border-radius:60px; cursor:pointer; transition:background-color .3s, color .3s, transform .22s var(--arrive); }
+  .pill.filled { background:var(--ink); color:var(--paper); }
+  .pill:active:not(:disabled) { transform:scale(.965); transition-duration:.3s,.3s,.07s; }
+  .pill:disabled { cursor:default; opacity:1; }
+  .pill span { animation:word .35s .1s both; }
+  #open { flex:0 0 37%; animation:grow .38s var(--travel); }
+  @keyframes word { from { opacity:0; } }
+  @keyframes grow { from { flex-basis:0; opacity:0; } }
+  :focus-visible, .pill:focus-within:has(:focus-visible) { outline:2px solid var(--ink); outline-offset:3px; }
+  input { position:absolute; opacity:0; width:1px; height:1px; }
+  dialog { position:fixed; inset:auto 12px calc(env(safe-area-inset-bottom) + 12px); width:auto; max-width:none; max-height:82%; margin:0; border:1px solid var(--edge); border-radius:30px; box-shadow:var(--shade);
+           padding:26px 20px 10px; color:var(--ink); overflow:auto; overscroll-behavior:contain; }
+  dialog[open] { animation:sheet .42s var(--arrive); }
+  dialog::backdrop { background:var(--veil); animation:word .25s; }
+  @keyframes sheet { from { transform:translateY(calc(100% + 24px)); } }
+  dialog h3 { font-size:22px; line-height:1.2; font-weight:600; letter-spacing:-.018em; margin:0 0 10px; }
+  dialog .link { margin-left:0; }
+  dialog section { margin-bottom:26px; }
+  dialog ul { list-style:none; margin:0; padding:0; }
+  dialog li { border-top:.9px solid var(--ink); }
+  dialog li, dialog a { display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:64px; width:100%; color:inherit; text-decoration:none; }
+  dialog .name { font-weight:600; overflow-wrap:anywhere; }
+  small { font-size:14px; }
+  dialog small { display:block; font-weight:400; color:var(--soft); font-variant-numeric:tabular-nums; }
+  dialog a b { flex:none; font-weight:600; border:1.5px solid var(--ink); border-radius:40px; padding:11px 16px; }
+  .said { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  [hidden] { display:none !important; }
+
+  /* A computer: the drawing on the left, words and buttons beside it. */
+  @media (min-width:820px) {
+    main { display:grid; grid-template:auto 1fr auto auto 1fr / minmax(0,1.25fr) minmax(320px,1fr); column-gap:56px; max-width:1180px; margin:0 auto; padding:12px 40px 40px; }
+    header { grid-area:1 / 1 / 2 / 3; margin:0; top:12px; }
+    #draw { grid-area:2 / 1 / 6 / 2; align-self:center; margin:0; height:auto; aspect-ratio:390 / 350; width:100%; }
+    #words { grid-area:3 / 2; padding-bottom:28px; }
+    nav { grid-area:4 / 2; position:static; padding:0; border:0; box-shadow:none; background:none; -webkit-backdrop-filter:none; backdrop-filter:none; }
+    dialog { inset:0; margin:auto; width:min(560px, 90vw); height:fit-content; }
+    .pill:hover:not(:disabled) { background:color-mix(in srgb, var(--ink) 8%, var(--paper)); }
+    .pill.filled:hover:not(:disabled) { background:color-mix(in srgb, var(--ink) 84%, var(--paper)); }
+  }
+  @media (prefers-reduced-motion:reduce) { *, *::backdrop { animation:none !important; transition:none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <header><svg id="mark" viewBox="0 0 100 100" aria-hidden="true"><path fill-rule="evenodd" d="M21.5,10.5H32.5A12.5,12.5 0 0 1 45,23V77A12.5,12.5 0 0 1 32.5,89.5H21.5A12.5,12.5 0 0 1 9,77V23A12.5,12.5 0 0 1 21.5,10.5zM21.5,17.5H32.5A5.5,5.5 0 0 1 38,23V77A5.5,5.5 0 0 1 32.5,82.5H21.5A5.5,5.5 0 0 1 16,77V23A5.5,5.5 0 0 1 21.5,17.5zM67.5,10.5H78.5A12.5,12.5 0 0 1 91,23V77A12.5,12.5 0 0 1 78.5,89.5H67.5A12.5,12.5 0 0 1 55,77V23A12.5,12.5 0 0 1 67.5,10.5zM55,40H74V60H55z"/><path d="M27,40H55.2V60H27z"/></svg><h1 id="device">Hotspot Drop</h1><button id="leave" class="link" type="button" hidden>Disconnect</button></header>
+  <div id="draw" aria-hidden="true"><canvas id="stage"></canvas></div>
+  <div id="words">
+    <div id="door" hidden>
+      <h2 id="doortitle"></h2>
+      <div id="code" hidden><div id="slots" aria-hidden="true"></div><input id="number" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" aria-label="Four digit number" aria-describedby="doortext"></div>
+      <p id="doortext" role="status"></p>
+    </div>
+    <div id="ready" hidden>
+      <h2 id="readytitle">Connected</h2>
+      <p id="readytext">Choose photos, videos or any other files. They arrive in full quality. Keep this page open and the screen on.</p>
+    </div>
+    <div id="live" hidden>
+      <div id="speed" aria-hidden="true"><div id="digits"></div><small>MB/s</small></div>
+      <div id="facts"><span id="doing"></span><span id="time"></span></div>
+      <p id="detail"></p>
+      <span class="said" id="said" role="status"></span>
+    </div>
+  </div>
+  <nav>
+    <button id="join" class="pill filled" type="button" hidden></button>
+    <label id="picker" class="pill filled" hidden><span id="picklabel">Choose files</span><input id="pick" type="file" multiple></label>
+    <button id="open" class="pill" type="button" hidden></button>
+  </nav>
+</main>
+<dialog id="sheet" aria-label="Files">
+  <section id="offered" hidden>
+    <h3>For you</h3>
+    <ul id="files"></ul>
+    <p id="ioshelp" hidden><small>Saved to Files, in Downloads. To move a photo or video to Photos, open it there, tap Share, then Save.</small></p>
+  </section>
+  <section id="sentlist" hidden>
+    <h3>From this device</h3>
+    <ul id="sending"></ul>
+  </section>
+  <button class="link" id="close" type="button">Close</button>
+</dialog>
+
+<script>
+'use strict';
+/* ---------- The drawing: the same scene and motion as in the Android app ---------- */
+/* One pen stroke for each digit, as x and y in a cell 57 wide and 85 high. */
+const PEN = [
+  [28,2,32,2.6,35.9,4.4,39.5,7.4,42.8,11.5,45.6,16.5,47.9,22.3,49.6,28.6,50.7,35.5,51,42.5,50.7,49.5,49.6,56.4,47.9,62.8,45.6,68.5,42.8,73.5,39.5,77.6,35.9,80.6,32,82.4,28,83,24,82.4,20.1,80.6,16.5,77.6,13.2,73.5,10.4,68.5,8.1,62.8,6.4,56.4,5.3,49.5,5,42.5,5.3,35.5,6.4,28.6,8.1,22.2,10.4,16.5,13.2,11.5,16.5,7.4,20.1,4.4,24,2.6,28,2],
+  [12,17,31,2,31,83],
+  [6.3,18.7,7.6,15,9.6,11.6,12.1,8.6,15.1,6.1,18.5,4.1,22.2,2.8,26,2.1,30,2.1,33.8,2.8,37.5,4.1,40.9,6.1,43.9,8.6,46.4,11.6,48.4,15,49.7,18.7,50.4,22.5,50.4,26.5,49.7,30.3,48.4,34,46.4,37.4,5,83,53,83],
+  [8.2,15.2,10.1,11.3,12.9,7.9,16.3,5.1,20.2,3.2,24.4,2.2,28.7,2.1,33,2.9,37,4.7,40.5,7.3,43.4,10.5,45.5,14.3,46.7,18.5,47,22.9,46.3,27.2,44.7,31.2,42.3,34.9,39.2,37.9,35.5,40.1,31.3,41.5,27,42,27,42,31.5,42.4,35.9,43.6,39.9,45.5,43.4,48.1,46.2,51.3,48.4,54.9,49.6,58.8,50,62.8,49.5,66.9,48.1,70.7,45.8,74.3,42.9,77.3,39.3,79.8,35.2,81.7,30.8,82.7,26.3,83,21.8,82.5,17.4,81.1,13.5,79.1,10.1,76.4,7.4,73.2,5.4,69.5],
+  [41,83,41,2,4,59,55,59],
+  [49,2,13,2,9,38,7.8,40.3,11.3,36.8,15.4,34,19.9,32.1,24.7,31.1,29.5,31.1,34.3,32.1,38.8,34.1,42.8,36.9,46.3,40.4,49,44.6,50.9,49.3,51.9,54.2,51.9,59.3,51,64.2,49.2,68.9,46.6,73.2,43.2,76.8,39.2,79.7,34.8,81.7,30,82.8,25.2,82.9,20.4,82.1,15.8,80.3,11.7,77.6,8.2,74.1,5.3,70],
+  [43,2,38,4.8,33.3,8,29,11.5,25,15.3,21.3,19.5,18,24,15,28.8,12.3,34,10,39.5,8,45.3,6.3,51.5,5,60,5.5,55.2,7,50.6,9.4,46.5,12.6,42.9,16.5,40.1,20.9,38.1,25.6,37.1,30.4,37.1,35.1,38.1,39.5,40.1,43.4,42.9,46.6,46.5,49,50.6,50.5,55.2,51,60,50.5,64.8,49,69.4,46.6,73.5,43.4,77.1,39.5,79.9,35.1,81.9,30.4,82.9,25.6,82.9,20.9,81.9,16.5,79.9,12.6,77.1,9.4,73.5,7,69.4,5.5,64.8,5,60],
+  [4,2,53,2,20,83],
+  [28,42,32.5,41.4,36.8,39.7,40.6,37,43.6,33.4,45.8,29.1,46.9,24.4,46.9,19.6,45.8,14.9,43.6,10.6,40.6,7,36.8,4.3,32.5,2.6,28,2,23.5,2.6,19.2,4.3,15.4,7,12.4,10.6,10.2,14.9,9.1,19.6,9.1,24.4,10.2,29.1,12.4,33.4,15.4,37,19.2,39.7,23.5,41.4,28,42,28,42,32.8,42.4,37.4,43.8,41.5,45.9,45.1,48.8,47.9,52.2,49.9,56.2,50.9,60.4,50.9,64.6,49.9,68.8,47.9,72.8,45.1,76.2,41.5,79.1,37.4,81.2,32.8,82.6,28,83,23.2,82.6,18.6,81.2,14.5,79.1,10.9,76.2,8.1,72.8,6.1,68.8,5.1,64.6,5.1,60.4,6.1,56.2,8.1,52.2,10.9,48.8,14.5,45.9,18.6,43.8,23.2,42.4,28,42],
+  [13,83,18,80.2,22.7,77,27,73.5,31,69.7,34.7,65.5,38,61,41,56.2,43.7,51,46,45.5,48,39.7,49.7,33.5,51,25,50.5,29.8,49,34.4,46.6,38.5,43.4,42.1,39.5,44.9,35.1,46.9,30.4,47.9,25.6,47.9,20.9,46.9,16.5,44.9,12.6,42.1,9.4,38.5,7,34.4,5.5,29.8,5,25,5.5,20.2,7,15.6,9.4,11.5,12.6,7.9,16.5,5.1,20.9,3.1,25.6,2.1,30.4,2.1,35.1,3.1,39.5,5.1,43.4,7.9,46.6,11.5,49,15.6,50.5,20.2,51,25],
+];
+const $ = id => document.getElementById(id);
+const calm = matchMedia('(prefers-reduced-motion: reduce)'), night = matchMedia('(prefers-color-scheme: dark)');
+const canvas = $('stage'), g = canvas.getContext('2d');
+const lerp = (a, b, p) => a + (b - a) * p, clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x)), seg = (a, b, t) => clamp((t - a) / (b - a));
+const curve = (x1, y1, x2, y2) => x => {
+  if (x <= 0) return 0; if (x >= 1) return 1;
+  let a = 0, b = 1, u = x;
+  for (let i = 0; i < 22; i++) { u = (a + b) / 2; if (3 * u * (1 - u) ** 2 * x1 + 3 * u * u * (1 - u) * x2 + u ** 3 < x) a = u; else b = u; }
+  return 3 * u * (1 - u) ** 2 * y1 + 3 * u * u * (1 - u) * y2 + u ** 3;
+};
+const travel = curve(.45, 0, .1, 1), arrive = curve(.16, 1, .3, 1), stroke = curve(.5, .05, .3, 1), even = x => x;
+const touch = navigator.maxTouchPoints > 1, agent = navigator.userAgent;
+const HERE = /iPhone/.test(agent) ? 'iPhone' : /iPad/.test(agent) || /Mac/.test(agent) && touch ? 'iPad' : /Android/.test(agent) ? 'phone' : /Mac/.test(agent) ? 'Mac' : 'computer';
+const LAPTOP = HERE === 'Mac' || HERE === 'computer';
+let ink = '#111', paper = '#fff';
+
+/* u runs right and down, v runs left and down, z goes up. */
+const lying = (k, x, y) => [.86 * k, .2 * k, -.5 * k, .52 * k, x, y];
+const at = (m, u, v, z = 0) => [m[0] * u + m[2] * v + m[4], m[1] * u + m[3] * v + m[5] - z];
+const ANDROID = lying(1.08, 138, 226), MINE = LAPTOP ? lying(.92, 252, 300) : lying(1.04, 288, 262);
+const pileOf = side => { const [x, y] = side ? (LAPTOP ? at(MINE, 75, 60) : at(MINE, 50, 76)) : at(ANDROID, 50, 76); return [x, y - (side && LAPTOP ? 6 : 14)]; };
+const PILES = [pileOf(0), pileOf(1)];
+
+function path(pts, close = true) { g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); if (close) g.closePath(); }
+function fill(pts, colour = paper) { path(pts); g.fillStyle = colour; g.fill(); }
+/* Draws the part between two points of the length, as a pen would. */
+function line(pts, { w = 1.5, from = 0, to = 1, dash, close = true, butt } = {}) {
+  if (to <= from) return;
+  g.lineWidth = w; g.strokeStyle = ink; g.lineJoin = 'round'; g.lineCap = dash || butt ? 'butt' : 'round';
+  let part = pts;
+  if (from > 0 || to < 1) {
+    const all = close ? [...pts, pts[0]] : pts, len = [0];
+    for (let i = 1; i < all.length; i++) len.push(len[i - 1] + Math.hypot(all[i][0] - all[i - 1][0], all[i][1] - all[i - 1][1]));
+    const a = from * len.at(-1), b = to * len.at(-1);
+    const point = d => { let i = 1; while (i < len.length - 1 && len[i] < d) i++; const p = (d - len[i - 1]) / (len[i] - len[i - 1] || 1); return [lerp(all[i - 1][0], all[i][0], p), lerp(all[i - 1][1], all[i][1], p)]; };
+    part = [point(a), ...all.filter((_, i) => len[i] > a && len[i] < b), point(b)];
+    close = false;
+  }
+  if (dash) g.setLineDash(dash);
+  path(part, close); g.stroke();
+  if (dash) g.setLineDash([]);
+}
+const rounded = (x, y, w, h, r) => [[x + r, y + r, Math.PI], [x + w - r, y + r, -Math.PI / 2], [x + w - r, y + h - r, 0], [x + r, y + h - r, Math.PI / 2]]
+  .flatMap(([cx, cy, a]) => Array.from({ length: 9 }, (_, i) => [cx + r * Math.cos(a + i * Math.PI / 16), cy + r * Math.sin(a + i * Math.PI / 16)]));
+const circle = (x, y, r, n = 22) => Array.from({ length: n }, (_, i) => [x + r * Math.cos(i / n * 2 * Math.PI), y + r * Math.sin(i / n * 2 * Math.PI)]);
+const down = (pts, d) => pts.map(([x, y]) => [x, y + d]);
+function slab(top, deep) { fill(down(top, deep)); line(down(top, deep)); for (let d = deep - .8; d > 0; d -= .8) fill(down(top, d)); }
+
+function handset(m, kind, { solid = 1, filled = 0 } = {}) {
+  const on = pts => pts.map(([u, v]) => at(m, u, v)), r = kind === 'android' ? 15 : 18;
+  const body = on(rounded(0, 0, 100, 204, r)), glass = on(rounded(4, 4, 92, 196, r - 4));
+  const lens = kind === 'android' ? on(circle(50, 13, 2.6)) : kind === 'iPhone' ? on(rounded(37, 10, 26, 7.5, 3.7)) : null;
+  if (solid < 1) { line(body, { w: 1.35, dash: [6, 5], from: solid }); if (lens) line(lens, { w: .9, dash: [3, 3], from: solid }); }
+  if (solid <= 0) return;
+  const deep = 9 * seg(.55, 1, solid);
+  if (deep > .3) slab(body, deep);
+  if (solid >= 1) fill(body);
+  line(body, { w: 1.6, to: solid }); line(glass, { w: .9, to: solid }); if (lens) line(lens, { w: .9, to: solid });
+  if (filled > 0) hatch(glass, (u, v) => at(m, u, v), lerp(200, 28, filled));
+}
+function laptop(m) {
+  const on = pts => pts.map(([u, v]) => at(m, u, v)), up = pts => pts.map(([u, v]) => at(m, u, -.17 * (98 - v), (98 - v) * .92));
+  const lid = up(rounded(0, 0, 150, 98, 7)), deck = on(rounded(0, 0, 150, 106, 8));
+  fill(lid); line(lid, { w: 1.6 }); line(up(rounded(5, 5, 140, 86, 4)), { w: .9 });
+  slab(deck, 6); fill(deck); line(deck, { w: 1.6 }); line(on(rounded(14, 9, 122, 46, 3)), { w: .9 });
+  for (let r = 1; r < 4; r++) line(on([[14, 9 + r * 11.5], [136, 9 + r * 11.5]]), { w: .6, close: false });
+  line(on(rounded(51, 64, 48, 32, 3)), { w: .9 });
+}
+/* The receiving phone fills from the bottom, exactly as far as the job has come. */
+function hatch(glass, to, top) {
+  g.save(); path(glass); g.clip(); path([to(0, top), to(100, top), to(100, 204), to(0, 204)]); g.clip();
+  g.beginPath();
+  for (let y = -40; y < 300; y += 5) { g.moveTo(...to(-10, y)); g.lineTo(...to(110, y - 74.4)); }
+  g.lineWidth = .8; g.strokeStyle = ink; g.stroke(); g.restore();
+  line([to(4, top), to(96, top)], { w: 1.2, close: false });
+}
+function measure(p, broken) {
+  if (p <= 0) return;
+  const a = 62, b = 294, y = 424, l = lerp(178, a, p), r = lerp(178, b, p);
+  line([[l, y], [r, y]], { w: 1.1, butt: true, close: false, dash: broken ? [6, 5] : null });
+  for (const [x, d] of [[l, 1], [r, -1]]) fill([[x, y], [x + 9 * d, y - 3.4], [x + 9 * d, y + 3.4]], ink);
+  if (p > .8) for (const x of [a, b]) line([[x, y + 9], [x, y - 9 - 12 * seg(.8, 1, p)]], { w: .8, butt: true, close: false });
+}
+
+/* ---------- Sheets of paper, 74 by 96 ---------- */
+const box = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], FRAME = box(4, 4, 66, 88);
+const hill = f => [...Array.from({ length: 23 }, (_, i) => [4 + i * 3, f(4 + i * 3)]), [70, 92], [4, 92]];
+const EDGE = [...Array.from({ length: 8 }, (_, k) => [k / 8 * 74, 0]), ...Array.from({ length: 10 }, (_, k) => [74, k / 10 * 96]),
+  ...Array.from({ length: 8 }, (_, k) => [74 - k / 8 * 74, 96]), ...Array.from({ length: 10 }, (_, k) => [0, 96 - k / 10 * 96])];
+const PICTURES = [
+  [FRAME, circle(52, 24, 7), [[4, 52], [20, 30], [33, 48], [46, 36], [70, 58], [70, 92], [4, 92]], hill(x => 62 + 5 * Math.sin(x / 9)), hill(x => 78 + 1.5 * Math.sin(x / 5))],
+  [FRAME, circle(37, 46, 14), hill(() => 56), hill(x => 70 + 2 * Math.sin(x / 5)), hill(x => 81 + 2 * Math.sin(x / 6 + 2))],
+  [FRAME, circle(54, 19, 5), box(8, 44, 14, 48), box(46, 36, 15, 56), box(22, 28, 17, 64), box(39, 58, 9, 34)],
+  [FRAME, circle(28, 32, 17), circle(28, 32, 13), circle(51, 60, 15), circle(51, 60, 11.5), circle(23, 73, 11)],
+];
+const VIDEO = [FRAME, circle(37, 48, 19), [[31, 37], [48, 48], [31, 59]]];
+const artOf = name => {
+  const type = name.slice(name.lastIndexOf('.') + 1).toLowerCase();
+  return /^(jpe?g|png|hei[cf]|gif|webp|avif|dng|tiff)$/.test(type) ? 'picture' : /^(mov|mp4|m4v|mkv|avi|webm|3gp)$/.test(type) ? 'video' : /^(mp3|m4a|wav|aac|flac|ogg|opus)$/.test(type) ? 'sound' : 'text';
+};
+function drawSheet(s, { x, y, k, turn, bend, wave, phase }) {
+  const co = Math.cos(turn), si = Math.sin(turn);
+  const a = k * (.86 * co - .5 * si), b = k * (.2 * co + .52 * si), c = k * (-.5 * co - .86 * si), d = k * (.52 * co - .2 * si);
+  const to = pts => pts.map(([u, v]) => { const p = u - 37, q = v - 48; return [x + a * p + c * q, y + b * p + d * q - bend * ((q / 48) ** 2 - .33) - wave * Math.sin(v * .075 + phase)]; });
+  const edge = to(EDGE), shown = s.info.picture ? s.colour.value : 0;
+  fill(edge); line(edge, { w: 1.3 });
+  if (shown < 1) {
+    const art = artOf(s.info.name), shape = pts => { const q = to(pts); fill(q); line(q, { w: .85 }); };
+    if (art === 'picture') PICTURES[s.seed % 4].forEach(shape);
+    else if (art === 'video') VIDEO.forEach(shape);
+    else if (art === 'sound') [14, 30, 52, 38, 60, 26, 40, 16].forEach((h, i) => line(to([[13 + i * 7, 48 - h / 2], [13 + i * 7, 48 + h / 2]]), { w: 1.6, close: false }));
+    else { line(to([[12, 16], [44, 16]]), { w: 1.8, close: false }); for (let i = 0; i < 7; i++) line(to([[12, 30 + i * 8], [i === 6 ? 40 : 62, 30 + i * 8]]), { w: .85, close: false }); }
+  }
+  if (shown > 0) {
+    const im = s.info.picture, r = Math.max(66 / im.width, 88 / im.height), w = 66 / r, h = 88 / r;
+    g.save(); g.transform(a, b, c, d, x - a * 37 - c * 48, y - b * 37 - d * 48);
+    g.beginPath(); g.rect(4, lerp(92, 4, shown), 66, 88 * shown); g.clip();
+    g.drawImage(im, (im.width - w) / 2, (im.height - h) / 2, w, h, 4, 4, 66, 88); g.restore();
+  }
+}
+
+/* ---------- Motion ---------- */
+class Glide {
+  constructor(v) { this.value = this.from = this.to = v; }
+  go(to, length, ease, delay = 0) { if (to !== this.to) Object.assign(this, { from: this.value, to, time: -delay, length, ease }); }
+  jump() { this.value = this.from = this.to; }
+  step(dt) {
+    if (this.value === this.to) return false;
+    this.time += dt;
+    const p = clamp(this.time / this.length);
+    this.value = p >= 1 ? this.to : lerp(this.from, this.to, this.ease(p));
+    return true;
+  }
+}
+const scene = {
+  now: { sheets: [] }, sheets: [], clock: 0, launch: 0, running: false, last: 0, first: true, words: '',
+  solid: new Glide(0), link: new Glide(0), label: new Glide(0), filled: new Glide(0), wind: new Glide(0),
+  dip: [{ value: 0, speed: 0 }, { value: 0, speed: 0 }],
+
+  /* Sheets: where 0 is the Android phone and 1 is this device. */
+  show(next) {
+    next = { solid: false, linked: false, broken: false, label: '', sheets: [], incoming: true, filled: 0, job: false, moving: false, ...next };
+    this.now = next;
+    this.solid.go(next.solid ? 1 : 0, next.solid ? .95 : .7, next.solid ? stroke : travel);
+    this.link.go(next.linked ? 1 : 0, next.linked ? .5 : .2, next.linked ? stroke : even, next.linked ? .7 : 0);
+    this.label.go(next.label ? 1 : 0, next.label ? .6 : .2, even, next.label ? .4 : 0);
+    if (next.label) this.words = next.label;
+    this.wind.go(next.moving ? 1 : 0, .5, even);
+    this.filled.go(next.filled, next.filled < this.filled.to ? .5 : .55, next.filled < this.filled.to ? travel : even);
+    const free = new Set(this.sheets.filter(s => !s.exit.to)), n = next.sheets.length;
+    next.sheets.forEach((info, i) => {
+      let s = [...free].find(f => f.info.key === info.key);
+      const levels = next.incoming ? [i, n - 1 - i] : [n - 1 - i, i];
+      if (s) free.delete(s);
+      else {
+        s = { seed: i, place: next.job && !this.first ? (next.incoming ? 1 : 0) : info.to, speed: 0, flying: false, landed: 9, level: [...levels], enter: new Glide(0), exit: new Glide(0), colour: new Glide(0) };
+        s.enter.go(1, .5, arrive, .05 * Math.min(i, 12));
+        this.sheets.push(s);
+      }
+      Object.assign(s, { info, levels });
+    });
+    free.forEach(s => s.exit.go(1, .22, even));
+    if (this.first) this.settle();
+    this.first = false;
+    this.wake();
+  },
+  glides(s) { return s ? [s.enter, s.exit, s.colour] : [this.solid, this.link, this.label, this.filled, this.wind]; },
+  settle() {
+    this.glides().forEach(v => v.jump());
+    this.dip.forEach(d => { d.value = d.speed = 0; });
+    this.sheets.forEach(s => {
+      Object.assign(s, { place: s.info.to, speed: 0, flying: false, landed: 9, level: [...s.levels] });
+      if (s.info.arrived && s.info.picture) s.colour.to = 1;
+      this.glides(s).forEach(v => v.jump());
+    });
+    this.sheets = this.sheets.filter(s => s.exit.value < 1);
+  },
+  step(dt) {
+    let busy = false;
+    this.clock += dt;
+    for (const v of this.glides()) if (v.step(dt)) busy = true;
+    for (const d of this.dip) {
+      d.speed += (-d.value * 270 - d.speed * 14) * dt; d.value += d.speed * dt;
+      if (Math.abs(d.value) + Math.abs(d.speed) * .05 > .02) busy = true; else d.value = d.speed = 0;
+    }
+    for (const s of this.sheets) {
+      for (const v of this.glides(s)) if (v.step(dt)) busy = true;
+      s.levels.forEach((to, i) => { const off = to - s.level[i]; if (off) { s.level[i] = Math.abs(off) < .01 ? to : s.level[i] + off * (1 - Math.exp(-11 * dt)); busy = true; } });
+      if (s.landed < 1.2) { s.landed += dt; busy = true; }
+      const { to } = s.info;
+      if (s.place === to) {
+        if (s.info.arrived && s.info.picture && !s.colour.to) { s.colour.go(1, .5, travel, s.landed < 1 ? .22 : 0); busy = true; }
+        continue;
+      }
+      busy = true;
+      if (!s.flying) {   // Sheets leave one after another, however many files finished at once.
+        if (s.enter.value < 1 || this.clock < this.launch) continue;
+        this.launch = this.clock + .15; s.flying = true;
+      }
+      s.speed += ((to - s.place) * 34 - s.speed * 11.7) * dt;
+      let move = s.speed * dt;
+      const ends = to === 0 || to === 1, before = to - s.place;
+      if (ends && Math.abs(before) < .14) move = Math.sign(before) * Math.max(Math.abs(move), .55 * dt);
+      s.place += move;
+      const after = to - s.place;
+      if (ends && (before * after <= 0 || Math.abs(after) < .002)) { Object.assign(s, { place: to, speed: 0, flying: false, landed: 0 }); this.dip[to].speed += 46; }
+      else if (Math.abs(after) < .0005 && Math.abs(s.speed) < .002) Object.assign(s, { place: to, speed: 0 });
+    }
+    this.sheets = this.sheets.filter(s => s.exit.value < 1);
+    return busy || this.wind.value > 0 && this.sheets.some(s => s.flying);
+  },
+  wake() { if (!this.running) { this.running = true; this.last = performance.now(); requestAnimationFrame(t => this.frame(t)); } },
+  frame(now) {
+    let left = clamp((now - this.last) / 1000, 0, .05), busy = left <= 0;
+    this.last = now;
+    if (calm.matches) { this.settle(); busy = false; }
+    else for (; left > 1e-6; left -= 1 / 120) busy = this.step(Math.min(left, 1 / 120));
+    this.paint();
+    if (busy) requestAnimationFrame(t => this.frame(t)); else this.running = false;
+  },
+  place(s) {
+    const p = clamp(s.place), air = Math.sin(Math.PI * p);
+    const [a, b] = PILES.map(([x, y], i) => [x, y + this.dip[i].value * (.4 + .05 * s.level[i]) - s.level[i] * 6.2]);
+    return { x: lerp(a[0], b[0], p), y: lerp(a[1], b[1], p) - 208 * p * (1 - p) - (1 - s.enter.value) * 26 + s.exit.value * 7, k: 1.02 + .1 * air, turn: -.3 * air,
+      bend: 15 * Math.sin(2 * Math.PI * p) + (s.landed < 1 ? -11 * Math.exp(-7 * s.landed) * Math.cos(17 * s.landed) : 0), wave: 1.9 * air * this.wind.value, phase: this.clock * 13 };
+  },
+  measure() {
+    const dpr = devicePixelRatio || 1, { clientWidth: w, clientHeight: h } = $('draw');
+    canvas.width = w * dpr; canvas.height = h * dpr;
+    const k = Math.min(w / 390, h / 350);
+    this.view = [dpr * k, 0, 0, dpr * k, dpr * (w - 390 * k) / 2, -96 * k * dpr];
+    const style = getComputedStyle(document.documentElement);
+    ink = style.getPropertyValue('--ink').trim(); paper = style.getPropertyValue('--paper').trim();
+    this.wake();
+  },
+  paint() {
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, canvas.width, canvas.height); g.setTransform(...this.view); g.globalAlpha = 1;
+    const drop = (m, d) => [m[0], m[1], m[2], m[3], m[4], m[5] + d.value];
+    handset(drop(ANDROID, this.dip[0]), 'android', { solid: this.solid.value, filled: this.filled.value });
+    LAPTOP ? laptop(drop(MINE, this.dip[1])) : handset(drop(MINE, this.dip[1]), HERE === 'phone' ? 'android' : HERE);
+    measure(this.link.value, this.now.broken);
+    const p = this.label.value;
+    if (p > 0) {
+      line([[258, 334], [282, 402], [292, 402]], { w: .9, butt: true, close: false, to: stroke(clamp(p * 1.6)) });
+      g.globalAlpha = seg(.5, 1, p); g.fillStyle = ink; g.font = '14px "Helvetica Neue", Helvetica, Roboto, Arial, sans-serif'; g.fillText(this.words, 297, 406.8); g.globalAlpha = 1;
+    }
+    // What is higher in a pile covers what is lower, and anything in the air covers both piles.
+    const side = s => s.place < .5 ? 0 : 1, resting = this.sheets.filter(s => !s.flying).sort((a, b) => a.level[side(a)] - b.level[side(b)]);
+    for (const s of [...resting, ...this.sheets.filter(s => s.flying)]) {
+      g.globalAlpha = (1 - s.exit.value) * clamp(s.enter.value * 2);
+      drawSheet(s, this.place(s));
+    }
+    g.globalAlpha = 1;
+  },
+};
+addEventListener('resize', () => scene.measure());
+night.addEventListener('change', () => scene.measure());
+
+/* Only the digits that changed roll, the last one first. */
+function roll(text) {
+  const row = $('digits'), slots = [...row.children];
+  while (slots.length > text.length) slots.shift().remove();
+  while (slots.length < text.length) { const d = document.createElement('div'); d.className = 'digit'; row.prepend(d); slots.unshift(d); }
+  slots.forEach((slot, i) => {
+    const old = slot.dataset.is, next = text[i];
+    if (old === next) return;
+    slot.dataset.is = next;
+    const make = (t, c) => { const e = document.createElement('span'); e.textContent = t; e.className = c; e.style.animationDelay = (text.length - 1 - i) * 30 + 'ms'; return e; };
+    slot.replaceChildren(make(next, old ? 'in' : ''), ...(old && !calm.matches ? [make(old, 'out')] : []));
+  });
+}
+/* Four places for the number on the phone. A typed digit is written by a pen, the empty ones are dashed. */
+let written = '';
+function write(typed) {
+  const grew = typed.length > written.length;
+  written = typed;
+  $('slots').innerHTML = '<svg viewBox="0 0 342 122">' + [0, 1, 2, 3].map(i => {
+    const x = 6 + i * 86, d = typed[i];
+    let digit = '';
+    if (d) {
+      let at = '';
+      for (let k = 0; k < PEN[d].length; k += 2) at += (k ? 'L' : 'M') + (x + PEN[d][k]) + ' ' + (6 + PEN[d][k + 1]);
+      digit = `<path pathLength="1"${grew && i === typed.length - 1 ? ' class="new"' : ''} d="${at}"/>`;
+    }
+    const slot = i < typed.length ? 'done' : i === typed.length ? 'here' : '';
+    return digit + `<path class="slot ${slot}" d="M${x} 115h66"/>`;
+  }).join('') + '</svg>';
+}
+function say(button, text) { if (button.textContent !== text) { const w = document.createElement('span'); w.textContent = text; button.replaceChildren(w); } }
+function enters(id) { const e = $(id); e.classList.remove('enter'); void e.offsetWidth; e.classList.add('enter'); }
+
+/* ---------- Sending ---------- */
+const PARALLEL = 4;          // Pieces in flight at once. Hides the wait between pieces.
+const STALL_MS = 10000;      // Give up on a piece that has not moved for this long, then retry it.
+const queue = [];
+let running = false, job = null;
+
+const waits = new Set(), puts = new Set();
+const sleep = ms => new Promise(r => {
+  const done = () => { clearTimeout(timer); waits.delete(done); r(); }, timer = setTimeout(done, ms);
+  waits.add(done);
+});
+
+/* Browsers may stop a page that is in the background. Tell the phone, so it can say why it is
+   waiting, and carry on at once when the page is back instead of waiting for a time limit. */
+document.addEventListener('visibilitychange', () => {
+  if (allowed) navigator.sendBeacon('seen', new URLSearchParams({ hidden: document.hidden ? 1 : 0 }));
+  if (!document.hidden) resume();
+});
+addEventListener('online', resume);
+function resume() {
+  const now = performance.now();
+  for (const p of puts) if (now - p.at > 2000) p.xhr.abort();
+  for (const done of [...waits]) done();
+}
+const size = n => n >= 1e9 ? (n / 1e9).toFixed(2) + ' GB' : n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.ceil(n / 1e3) + ' KB';
+const time = s => s < 10 ? s.toFixed(1) + ' s' : s < 59.5 ? Math.round(s) + ' s' : Math.floor(Math.round(s) / 60) + ' min ' + Math.round(s) % 60 + ' s';
+const about = s => s < 10 ? Math.max(1, Math.ceil(s)) + ' s' : time(s);   // An estimate, so without decimals.
+const digits = v => v >= 99.95 ? String(Math.min(9999, Math.round(v))) : v.toFixed(1);
+
+$('pick').addEventListener('change', e => {
+  const files = [...e.target.files];
+  if (!files.length) return;
+  if (!running) job = { id: Math.random().toString(36).slice(2), items: [], from: 0, last: 0, moved: 0, paused: 0, samples: [] };
+  files.forEach(add);
+  e.target.value = '';
+  sheetButton();
+  run();
+});
+
+function add(file) {
+  const li = document.createElement('li'), label = document.createElement('span'), status = document.createElement('small');
+  label.className = 'name';
+  label.textContent = file.name;
+  label.append(status);
+  li.append(label);
+  $('sending').append(li);
+  const item = { key: null, file, status, picture: null, saved: 0, flying: new Map(), note: '', stuck: false, done: false };
+  queue.push(item);
+  job.items.push(item);
+  draw(item);
+}
+
+function shown(item) {
+  if (item.done) return item.file.size;
+  let flying = 0;
+  for (const n of item.flying.values()) flying += n;
+  return Math.min(item.file.size, item.saved + flying);
+}
+
+/* What the drawing shows of a job: one sheet for each file, or up to twelve that stand for all of them. */
+function follow(moving, broken = false) {
+  const items = job.items, total = items.length, n = Math.min(12, total), size = items.reduce((t, i) => t + i.file.size, 0), sent = items.reduce((t, i) => t + shown(i), 0);
+  const all = size ? sent / size : 1;
+  scene.show({ solid: true, linked: true, broken, job: true, moving: moving && !broken, filled: all, sheets: Array.from({ length: n }, (_, i) => {
+    const item = items[total <= 12 || i >= n - 3 ? total - n + i : Math.floor((i + 1) * total / n) - 1];
+    const gone = total <= 12 ? (item.done ? 1 : item.file.size ? Math.min(.999, shown(item) / item.file.size) : 0) : all >= 1 ? 1 : clamp(all * n - i);
+    return { key: job.id + '/' + i, name: item.file.name, to: 1 - gone, arrived: gone === 1, picture: item.picture };
+  }) });
+}
+/* A small copy of a photo, made after it was sent so that it doesn't slow the sending. */
+async function develop(item) {
+  const items = job.items, total = items.length, at = items.indexOf(item);
+  if (!/^image\//.test(item.file.type) || item.file.size > 40e6 || total > 12 && at < total - 3 && Math.floor((at + 1) * 12 / total) === Math.floor(at * 12 / total)) return;
+  try {
+    const whole = await createImageBitmap(item.file), k = Math.max(200 / whole.width, 260 / whole.height), small = document.createElement('canvas');
+    small.width = Math.ceil(whole.width * k); small.height = Math.ceil(whole.height * k);
+    small.getContext('2d').drawImage(whole, 0, 0, small.width, small.height);
+    whole.close();
+    item.picture = small;
+  } catch { /* This browser can't read it. The sheet stays a drawing. */ }
+}
+
+function draw(item) {
+  item.status.textContent = item.note || size(shown(item)) + ' of ' + size(item.file.size);
+}
+
+async function run() {
+  if (running) return;
+  running = true;
+  const mine = job;
+  $('ready').hidden = true;
+  $('live').hidden = false;
+  $('live').classList.remove('over');
+  enters('live');
+  say($('picklabel'), 'Add more');
+  sheetButton();
+  $('doing').textContent = 'Getting ready';
+  $('time').textContent = $('detail').textContent = '';
+  roll('0.0');
+  follow(true);
+  let developing = Promise.resolve();
+  const timer = setInterval(tick, 500);
+  let sent = 0;
+  for (let item; (item = queue.shift());) {
+    mine.current = item;
+    try {
+      await send(item);
+      sent++;
+      developing = developing.then(() => develop(item)).then(() => { if (job === mine) follow(running); });
+    } catch (e) {
+      item.failed = true;
+      item.note = e.message;
+    }
+    draw(item);
+    follow(true);
+  }
+  clearInterval(timer);
+  running = false;
+  fetch('end', { method: 'POST', body: new URLSearchParams({ batch: mine.id }) }).catch(() => {});
+
+  const seconds = mine.from ? (mine.last - mine.from) / 1000 : 0, failed = mine.items.length - sent;
+  const what = n => n === 1 && mine.items.length === 1 ? mine.items[0].file.name : n + (n === 1 ? ' file' : ' files');
+  $('doing').textContent = failed ? what(failed) + " didn't send" : 'Sent ' + what(sent);
+  const total = size(mine.items.reduce((n, i) => n + i.file.size, 0)), speed = seconds > 0 ? mine.moved / 1e6 / Math.max(.001, seconds - mine.paused / 1000) : 0;
+  $('time').textContent = '';
+  $('detail').textContent = failed ? mine.items.find(i => i.failed).note
+    : total + (seconds ? ' in ' + time(seconds) + (speed >= .1 ? ', ' + digits(speed) + ' MB/s' : '') : '') + (mine.paused ? '. Paused for ' + time(mine.paused / 1000) + ' of that time' : '');
+  $('said').textContent = $('doing').textContent;
+  $('live').classList.add('over');
+  enters('live');
+  say($('picklabel'), 'Choose more');
+  sheetButton();
+  follow(false);
+}
+
+function moved(bytes) {
+  const now = performance.now();
+  if (!job.from) job.from = now;
+  else if (now - job.last > 3000) job.paused += now - job.last;
+  job.last = now;
+  job.moved += bytes;
+}
+
+function tick() {
+  const now = performance.now(), s = job.samples, items = job.items;
+  s.push([now, job.moved]);
+  while (s.length > 2 && now - s[0][0] > 2000) s.shift();
+  const span = now - s[0][0], speed = span > 0 ? Math.max(0, job.moved - s[0][1]) / 1e3 / span : 0;
+  const total = items.reduce((n, i) => n + i.file.size, 0), sent = items.reduce((n, i) => n + shown(i), 0);
+  const item = job.current, stuck = item && item.stuck;
+  $('doing').textContent = stuck ? 'Connection lost. Trying again.'
+    : items.length === 1 ? 'Sending ' + items[0].file.name
+    : 'Sending ' + Math.min(items.length, items.indexOf(item) + 1) + ' of ' + items.length + ' files';
+  $('time').textContent = speed > .1 && !stuck ? about((total - sent) / 1e6 / speed) + ' left' : '';
+  $('detail').textContent = size(sent) + ' of ' + size(total);
+  roll(digits(speed));
+  follow(true, stuck);
+}
+
+/* Recognises the same file after a reload, so it can continue. Safari only offers built-in
+   hashing on https pages, so this samples the start, middle and end with a small hash. */
+async function fingerprint(file) {
+  const part = 65536;
+  let a = 0xdeadbeef, b = 0x41c6ce57;
+  for (const at of [0, Math.floor(file.size / 2), Math.max(0, file.size - part)]) {
+    const bytes = new Uint8Array(await file.slice(at, at + part).arrayBuffer());
+    for (const byte of bytes) {
+      a = Math.imul(a ^ byte, 2654435761);
+      b = Math.imul(b ^ byte, 1597334677);
+    }
+  }
+  return (a >>> 0).toString(16) + (b >>> 0).toString(16);
+}
+
+async function begin(item) {
+  for (let wait = 500; ; wait = Math.min(3000, wait * 1.5)) {
+    let r = null;
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), STALL_MS);
+    const body = new URLSearchParams({
+      key: item.key, name: item.file.name, size: item.file.size, type: item.file.type,
+      batch: job.id, batchFiles: job.items.length, batchBytes: job.items.reduce((n, i) => n + i.file.size, 0),
+    });
+    try {
+      r = await fetch('start', { method: 'POST', body, signal: stop.signal });
+      if (r.ok) return await r.json();
+      if (r.status === 401 || r.status === 403) ended();
+    } catch { r = null; }
+    finally { clearTimeout(timer); }
+    if (r) throw new Error((await r.json().catch(() => ({}))).error || 'The other phone refused the file.');
+    retrying(item);
+    await sleep(wait);
+  }
+}
+
+function retrying(item) {
+  item.note = 'Connection lost. Trying again.';
+  item.stuck = true;
+  draw(item);
+}
+
+function going(item) {
+  item.note = '';
+  item.stuck = false;
+  draw(item);
+}
+
+async function send(item) {
+  const { file } = item;
+  try {
+    item.key = await fingerprint(file);
+  } catch {
+    throw new Error('Safari can no longer read this file. Choose it again.');
+  }
+  for (;;) {
+    const plan = await begin(item);
+    const length = i => Math.min(plan.chunk, file.size - i * plan.chunk);
+    const missing = plan.missing;
+    item.saved = file.size - missing.reduce((n, i) => n + length(i), 0);
+    going(item);
+    let restart = false;
+
+    const worker = async () => {
+      while (missing.length && !restart) {
+        const i = missing.shift();
+        for (let wait = 500; !restart; wait = Math.min(3000, wait * 1.5)) {
+          const status = await put(item, plan, i, length(i));
+          if (status === 200) {
+            item.saved += length(i);
+            going(item);
+            break;
+          }
+          if (status >= 400) { restart = true; break; }
+          retrying(item);
+          await sleep(wait);
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: PARALLEL }, worker));
+    if (!restart) break;
+    await sleep(1000);   // The app restarted or lost the file. Ask it again which pieces it has.
+  }
+  item.done = true;
+  item.note = size(file.size) + ' sent';
+}
+
+function put(item, plan, i, length) {
+  return new Promise(resolve => {
+    const xhr = new XMLHttpRequest();
+    const mine = { xhr, at: performance.now() };
+    let last = 0, timer;
+    puts.add(mine);
+    const watch = () => { mine.at = performance.now(); clearTimeout(timer); timer = setTimeout(() => xhr.abort(), STALL_MS); };
+    const progress = n => { moved(n - last); last = n; };
+    const end = status => {
+      clearTimeout(timer);
+      puts.delete(mine);
+      progress(status === 200 ? length : 0);   // A lost piece no longer counts as sent.
+      item.flying.delete(i);
+      resolve(status);
+    };
+    xhr.upload.onprogress = e => { watch(); progress(Math.min(length, e.loaded)); item.flying.set(i, last); draw(item); };
+    xhr.onload = () => end(xhr.status);
+    xhr.onerror = xhr.onabort = () => end(0);
+    xhr.open('PUT', 'chunk/' + plan.id + '/' + i);
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    watch();
+    xhr.send(item.file.slice(i * plan.chunk, i * plan.chunk + length));
+  });
+}
+
+/* ---------- Files offered by the Android phone ---------- */
+let offers = [], known = '', misses = 0;
+const taken = new Set();
+
+/* Files offered by the phone lie on it, and cross over when they are taken. */
+function lay() {
+  if (allowed && !job) scene.show({ solid: true, linked: true, broken: misses > 2, incoming: false,
+    sheets: offers.slice(-12).map(f => ({ key: f.id, name: f.name, to: taken.has(f.id) ? 1 : 0 })) });
+}
+
+function sheetButton() {
+  const fresh = offers.filter(f => !taken.has(f.id)).length, all = offers.length + $('sending').children.length;
+  $('open').hidden = !all;
+  // Files waiting here are the next thing to do, so that button is the filled one.
+  $('open').classList.toggle('filled', fresh > 0 && !running);
+  $('picker').classList.toggle('filled', !fresh && !running);
+  say($('open'), fresh ? fresh + ' for you' : all === 1 ? '1 file' : all + ' files');
+  $('readytitle').textContent = !fresh ? 'Connected' : fresh === 1 ? 'A file for you' : fresh + ' files for you';
+  $('readytext').textContent = fresh ? 'Tap the filled button to download. You can send files from here too.'
+    : 'Choose photos, videos or any other files. They arrive in full quality. Keep this page open and the screen on.';
+  $('offered').hidden = !offers.length;
+  $('sentlist').hidden = !$('sending').children.length;
+}
+
+$('open').addEventListener('click', () => $('sheet').showModal());
+$('close').addEventListener('click', () => $('sheet').close());
+$('sheet').addEventListener('click', e => { if (e.target === $('sheet') && e.clientY < $('sheet').getBoundingClientRect().top) $('sheet').close(); });
+
+async function offered() {
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), STALL_MS);
+  try {
+    const r = await fetch('files', { signal: stop.signal });
+    if (r.status === 401 || r.status === 403) return ended();
+    const text = await r.text();
+    misses = 0;
+    if (text !== known) {
+      const { files } = JSON.parse(text);
+      known = text;
+      offers = files;
+      $('files').replaceChildren(...files.map(f => {
+        const li = document.createElement('li'), a = document.createElement('a');
+        a.href = 'file/' + f.id;
+        a.download = f.name;
+        a.addEventListener('click', () => { taken.add(f.id); sheetButton(); lay(); });
+        const label = document.createElement('span'), detail = document.createElement('small'), action = document.createElement('b');
+        label.className = 'name';
+        label.textContent = f.name;
+        detail.textContent = size(f.size);
+        label.append(detail);
+        action.textContent = 'Download';
+        a.append(label, action);
+        li.append(a);
+        return li;
+      }));
+      sheetButton();
+    }
+  } catch { misses++; }   // Asked again below.
+  finally { clearTimeout(timer); }
+  if (!allowed) return;
+  lay();
+  $('device').textContent = misses > 2 ? phone + " isn't answering" : 'Connected to ' + phone;
+  setTimeout(offered, 2000);
+}
+
+/* ---------- Connecting ---------- */
+/* Nothing can be sent or seen until the person here taps Connect and types the number that the
+   phone shows. The phone never sends that number, so only someone who sees its screen can. */
+let allowed = false, phone = 'the phone';
+
+function door(title, text, { join = '', number = false, label = '' } = {}) {
+  allowed = false;
+  for (const id of ['ready', 'live', 'picker', 'open', 'leave']) $(id).hidden = true;
+  if ($('sheet').open) $('sheet').close();
+  const fresh = $('door').hidden || $('doortitle').textContent !== title;
+  $('door').hidden = false;
+  if (fresh) enters('door');
+  $('device').textContent = 'Hotspot Drop';
+  $('doortitle').textContent = title;
+  $('doortext').textContent = text;
+  $('code').hidden = !number;
+  $('join').hidden = !join;
+  say($('join'), join);
+  $('join').disabled = false;
+  $('join').parentNode.hidden = !join;
+  scene.show({ label });
+}
+
+function ended() {
+  if (!$('door').hidden && !allowed && $('join').hidden) return;
+  door('Disconnected', 'To connect again, tap New connection on ' + phone + ' and scan the new code.');
+}
+
+function enter() {
+  allowed = true;
+  $('door').hidden = true;
+  $('join').parentNode.hidden = false;
+  $('ready').hidden = $('picker').hidden = $('leave').hidden = false;
+  enters('ready');
+  $('join').hidden = true;
+  $('device').textContent = 'Connected to ' + phone;
+  scene.show({ solid: true, linked: true });
+  offered();
+}
+
+async function session(path = 'session', method = 'GET') {
+  const r = await fetch(path, { method });
+  const s = await r.json();
+  if (!r.ok) throw Object.assign(new Error(s.error), { status: r.status });
+  phone = s.device;
+  return s;
+}
+
+/* Notices when the phone declines, or when nobody has typed the number in time. */
+async function wait() {
+  for (;;) {
+    await sleep(700);
+    if (allowed || $('code').hidden) return;
+    let s;
+    try { s = await session(); }
+    catch (e) {
+      if (!e.status) continue;
+      return refused();
+    }
+    if (allowed) return;
+    if (s.state === 'allowed') return enter();
+    if (s.state === 'new') return ask();
+  }
+}
+
+function ask() {
+  door('Connect to ' + phone + '?', 'Files go straight between the two devices. Next, type the number that the phone shows.', { join: 'Connect', label: 'This ' + HERE });
+}
+
+function refused(why = 'This request has ended.') {
+  door('Not connected', why + ' To try again, scan a new code on ' + phone + '.');
+}
+
+function waiting() {
+  $('number').value = '';
+  write('');
+  door('Type the number', phone + ' now shows four digits. Type them here.', { number: true });
+  $('number').focus();
+  wait();
+}
+
+$('join').addEventListener('click', async () => {
+  $('join').disabled = true;
+  /* iOS opens the keyboard only for a field that gets the focus during the tap itself. */
+  $('code').hidden = false;
+  write('');
+  $('number').focus();
+  try {
+    const s = await session('ask', 'POST');
+    s.state === 'allowed' ? enter() : waiting();
+  } catch (e) {
+    $('code').hidden = true;
+    if (e.status === 403) return ended();
+    $('doortext').textContent = e.status ? e.message : "Can't reach the phone. Check that both devices are on the same Wi-Fi, then try again.";
+    $('join').disabled = false;
+  }
+});
+
+$('code').addEventListener('animationend', e => { if (e.target === $('code')) $('code').classList.remove('wrong'); });
+$('number').addEventListener('input', async () => {
+  const field = $('number'), typed = field.value = field.value.replace(/\D/g, '').slice(0, 4);
+  write(typed);
+  if (typed.length < 4) return;
+  field.readOnly = true;
+  try {
+    const r = await fetch('enter', { method: 'POST', body: new URLSearchParams({ code: typed }) });
+    if (r.ok) { field.blur(); return enter(); }
+    if (r.status !== 422) return refused(r.status === 403 && (await r.json()).error.startsWith('Too many') ? 'That was the third wrong number.' : undefined);
+    const { left } = await r.json();
+    $('doortext').textContent = 'That is not the number on ' + phone + '. ' + (left === 1 ? '1 try' : left + ' tries') + ' left.';
+    $('code').classList.add('wrong');
+  } catch { $('doortext').textContent = "Can't reach the phone. Type the number again."; }
+  finally { field.readOnly = false; }
+  field.value = '';
+  write('');
+});
+
+$('leave').addEventListener('click', async () => {
+  try { await fetch('leave', { method: 'POST' }); } catch { /* The phone notices the silence instead. */ }
+  ended();
+});
+
+$('ioshelp').hidden = HERE !== 'iPhone' && HERE !== 'iPad';
+scene.measure();
+(async function arrive() {
+  try {
+    const s = await session();
+    s.state === 'allowed' ? enter() : s.state === 'waiting' ? waiting() : ask();
+  } catch (e) {
+    if (e.status) return ended();
+    door("Can't reach the phone", 'Check that both devices are on the same Wi-Fi. Trying again.');
+    await sleep(2000);
+    arrive();
+  }
+})();
+</script>
+</body>
+</html>
