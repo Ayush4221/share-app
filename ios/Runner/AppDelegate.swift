@@ -18,6 +18,11 @@ import UniformTypeIdentifiers
 
 /// What only the iPhone can do for the Flutter side: scanning, choosing, opening and picturing files.
 final class Bridge: NSObject {
+  private static weak var current: Bridge?
+
+  /// The address in a link that opened the app, until the screen has read it.
+  private static var address: String?
+
   private let channel: FlutterMethodChannel
   private var picking: FlutterResult?
   private var shown: URL?
@@ -30,11 +35,22 @@ final class Bridge: NSObject {
   init(messenger: FlutterBinaryMessenger) {
     channel = FlutterMethodChannel(name: "hotspot_drop", binaryMessenger: messenger)
     super.init()
+    Bridge.current = self
     try? FileManager.default.removeItem(at: outbox)
     channel.setMethodCallHandler { [weak self] call, result in self?.handle(call, result) }
     let center = NotificationCenter.default
     center.addObserver(self, selector: #selector(left), name: UIApplication.didEnterBackgroundNotification, object: nil)
     center.addObserver(self, selector: #selector(returned), name: UIApplication.willEnterForegroundNotification, object: nil)
+  }
+
+  /// The web page of the Android phone can open this app, which then asks to connect. Its number still has to be typed.
+  static func opened(_ links: Set<UIOpenURLContext>) {
+    guard let link = links.map(\.url).first(where: { $0.scheme == "hotspotdrop" }),
+      var parts = URLComponents(url: link, resolvingAgainstBaseURL: false)
+    else { return }
+    parts.scheme = "http"
+    address = parts.string
+    current?.channel.invokeMethod("opened", arguments: nil)
   }
 
   private func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
@@ -43,6 +59,15 @@ final class Bridge: NSObject {
     case "folder":
       // The Files app shows this folder as On My iPhone, Hotspot Drop.
       result(FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.path)
+    case "opened":
+      result(Bridge.address)
+      Bridge.address = nil
+    case "ask":
+      guard let question = (call.arguments as? FlutterStandardTypedData)?.data else { return result(nil) }
+      DispatchQueue.global(qos: .userInitiated).async {
+        let answers = Seeker.ask(question)
+        DispatchQueue.main.async { result(answers) }
+      }
     case "scan":
       scan(result)
     case "pick":
@@ -238,6 +263,83 @@ extension Bridge: QLPreviewControllerDataSource {
 
   func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
     (shown ?? outbox) as NSURL
+  }
+}
+
+/// Finds phones that wait for a connection. iOS lets few apps speak to a whole network at once, so this asks
+/// each address by itself. See Beacon.kt for the other end.
+enum Seeker {
+  private static let port: UInt16 = 45892
+
+  /// Asks everyone once, and returns what came back within a second: pairs of an address and an answer.
+  static func ask(_ question: Data) -> [[Any]] {
+    let talk = socket(AF_INET, SOCK_DGRAM, 0)
+    guard talk >= 0 else { return [] }
+    defer { close(talk) }
+    var patience = timeval(tv_sec: 0, tv_usec: 100_000)
+    setsockopt(talk, SOL_SOCKET, SO_RCVTIMEO, &patience, socklen_t(MemoryLayout<timeval>.size))
+
+    let length = socklen_t(MemoryLayout<sockaddr_in>.size)
+    for (count, host) in hosts().enumerated() {
+      var to = sockaddr_in()
+      to.sin_len = UInt8(length)
+      to.sin_family = sa_family_t(AF_INET)
+      to.sin_port = port.bigEndian
+      to.sin_addr.s_addr = host.bigEndian
+      // Most addresses belong to nobody, and sending there may fail. That says nothing about the others.
+      _ = question.withUnsafeBytes { bytes in
+        withUnsafePointer(to: &to) {
+          $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { sendto(talk, bytes.baseAddress, bytes.count, 0, $0, length) }
+        }
+      }
+      if count % 32 == 31 { usleep(4_000) }
+    }
+
+    var answers: [[Any]] = []
+    var buffer = [UInt8](repeating: 0, count: 2048)
+    let room = buffer.count, end = Date().addingTimeInterval(1)
+    while Date() < end, answers.count < 50 {
+      var from = sockaddr_in()
+      var size = length
+      let got = withUnsafeMutablePointer(to: &from) {
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { recvfrom(talk, &buffer, room, 0, $0, &size) }
+      }
+      guard got > 0 else { continue }
+      let a = UInt32(bigEndian: from.sin_addr.s_addr)
+      let name = [a >> 24, a >> 16 & 255, a >> 8 & 255, a & 255].map(String.init).joined(separator: ".")
+      answers.append([name, FlutterStandardTypedData(bytes: Data(buffer[0..<got]))])
+    }
+    return answers
+  }
+
+  /// Every address next to this iPhone's own, on Wi-Fi and on its own hotspot, but not over mobile data.
+  private static func hosts() -> [UInt32] {
+    var list: UnsafeMutablePointer<ifaddrs>?
+    guard getifaddrs(&list) == 0 else { return [] }
+    defer { freeifaddrs(list) }
+    var hosts = Set<UInt32>()
+    var next = list
+    while let entry = next?.pointee {
+      next = entry.ifa_next
+      let name = String(cString: entry.ifa_name)
+      guard name.hasPrefix("en") || name.hasPrefix("bridge"), let own = number(entry.ifa_addr),
+        let mask = number(entry.ifa_netmask), isPrivate(own)
+      else { continue }
+      // In a very large network, only the nearest addresses.
+      let near = mask | 0xffff_ff00
+      let first = own & near, last = first | ~near
+      if last - first > 2 { hosts.formUnion(first + 1..<last) }
+    }
+    return hosts.sorted()
+  }
+
+  private static func number(_ address: UnsafeMutablePointer<sockaddr>?) -> UInt32? {
+    guard let address, address.pointee.sa_family == sa_family_t(AF_INET) else { return nil }
+    return address.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { UInt32(bigEndian: $0.pointee.sin_addr.s_addr) }
+  }
+
+  private static func isPrivate(_ a: UInt32) -> Bool {
+    a >> 24 == 10 || a >> 20 == 0xac1 || a >> 16 == 0xc0a8
   }
 }
 

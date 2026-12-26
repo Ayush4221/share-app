@@ -12,7 +12,7 @@ void main() {
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   // The Android phone receives and serves. A Mac or iPhone connects to it.
   runApp(switch (defaultTargetPlatform) {
-    TargetPlatform.iOS => const HotspotDropApp(home: GuestScreen(iphone: true)),
+    TargetPlatform.iOS => const HotspotDropApp(home: GuestScreen(kind: Kind.iphone)),
     TargetPlatform.macOS => const HotspotDropApp(home: GuestScreen()),
     _ => const HotspotDropApp(),
   });

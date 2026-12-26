@@ -4,6 +4,7 @@ import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.NetworkInterface
+import java.net.Socket
 
 /** Addresses another phone on the same Wi-Fi could use to reach this one, best first. */
 object Addresses {
@@ -23,6 +24,26 @@ object Addresses {
             .filter(::usable)
             .distinctBy { host(it) }
             .sortedBy { if (it is Inet4Address) 0 else 1 }
+
+    private val OUTSIDE = Regex("^(rmnet|ccmni|pdp|wwan|tun|ppp|ipsec|v4-|clat).*")
+
+    /** Whether the other side is on the same network, and didn't come over mobile data or a VPN. */
+    fun near(client: Socket): Boolean {
+        val other = client.inetAddress ?: return false
+        if (other.isLoopbackAddress) return true
+        val own = runCatching { NetworkInterface.getByInetAddress(client.localAddress) }.getOrNull()
+        if (own != null && OUTSIDE.matches(own.name)) return false
+        if (other.isLinkLocalAddress || other.isSiteLocalAddress) return true
+        val prefix = own?.interfaceAddresses?.firstOrNull { it.address == client.localAddress }?.networkPrefixLength ?: return false
+        return sameNetwork(other, client.localAddress, prefix.toInt())
+    }
+
+    fun sameNetwork(a: InetAddress, b: InetAddress, prefix: Int): Boolean {
+        val x = a.address
+        val y = b.address
+        return x.size == y.size && prefix in 1..x.size * 8 &&
+            (0 until prefix).all { (x[it / 8].toInt() xor y[it / 8].toInt()) shr (7 - it % 8) and 1 == 0 }
+    }
 
     fun usable(a: InetAddress): Boolean {
         if (a.isLoopbackAddress || a.isLinkLocalAddress || a.isMulticastAddress || a.isAnyLocalAddress) return false

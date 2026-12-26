@@ -14,12 +14,12 @@ import java.security.SecureRandom
  */
 class Door(private val clock: () -> Long = { System.nanoTime() / 1_000_000 }) {
 
-    class Ask(val link: String, val secret: String, val code: String, val device: String?, val at: Long) {
+    class Ask(val link: String, val secret: String, val code: String, val device: String?, val app: Boolean, val at: Long) {
         /** Wrong numbers typed so far. */
         @Volatile var wrong = 0
     }
 
-    class Guest(val link: String, val secret: String, val device: String?, @Volatile var seenAt: Long) {
+    class Guest(val link: String, val secret: String, val device: String?, val app: Boolean, @Volatile var seenAt: Long) {
         /** True while the page says it is in the background. */
         @Volatile var hidden = false
     }
@@ -54,9 +54,9 @@ class Door(private val clock: () -> Long = { System.nanoTime() / 1_000_000 }) {
 
     /** Null when someone else is already asking, or this link is not on show. */
     @Synchronized
-    fun ask(usedLink: String, device: String?): Ask? {
+    fun ask(usedLink: String, device: String?, app: Boolean = false): Ask? {
         if (link == null || !same(usedLink, link!!) || asking != null) return null
-        return Ask(usedLink, text(32), "%04d".format(random.nextInt(10_000)), device, clock()).also { asking = it }
+        return Ask(usedLink, text(32), random.nextInt(10_000).toString().padStart(4, '0'), device, app, clock()).also { asking = it }
     }
 
     /** Lets the asking device in when [typed] is the number on the phone. Returns the tries left, or null. */
@@ -70,7 +70,7 @@ class Door(private val clock: () -> Long = { System.nanoTime() / 1_000_000 }) {
             return left
         }
         closeInvite()
-        guest = Guest(ask.link, ask.secret, ask.device, clock())
+        guest = Guest(ask.link, ask.secret, ask.device, ask.app, clock())
         return null
     }
 

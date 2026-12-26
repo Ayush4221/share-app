@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.media.ThumbnailUtils
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -18,6 +19,7 @@ import android.provider.OpenableColumns
 import android.provider.Settings
 import android.util.Size
 import android.view.WindowManager
+import android.webkit.MimeTypeMap
 import dev.hotspotdrop.core.Addresses
 import dev.hotspotdrop.core.SharedFile
 import io.flutter.embedding.android.FlutterActivity
@@ -28,6 +30,8 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
     private var pendingPick: MethodChannel.Result? = null
@@ -38,8 +42,14 @@ class MainActivity : FlutterActivity() {
 
     private var freshStart = true
 
+    private var guest: Guest? = null
+
+    /** The address in a link that opened the app, until the screen has read it. */
+    private var opened: String? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         freshStart = savedInstanceState == null
+        if (freshStart) opened = addressIn(intent)
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // Android 9 and older save to Downloads with a permission. Newer versions need none.
@@ -56,6 +66,16 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        opened = addressIn(intent) ?: opened
+    }
+
+    /** The web page of another phone can open this app, which then asks to connect. Its number still has to be typed. */
+    private fun addressIn(intent: Intent?): String? =
+        intent?.data?.takeIf { intent.action == Intent.ACTION_VIEW && it.scheme == "hotspotdrop" }
+            ?.buildUpon()?.scheme("http")?.build()?.toString()
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         Receiver.start(this)
@@ -65,6 +85,7 @@ class MainActivity : FlutterActivity() {
             Thread { Receiver.disconnect(applicationContext) }.start()
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "hotspot_drop").setMethodCallHandler(::onCall)
+        guest = Guest(this, flutterEngine.dartExecutor.binaryMessenger)
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, "hotspot_drop/tilt").setStreamHandler(tilt)
     }
 
@@ -114,7 +135,7 @@ class MainActivity : FlutterActivity() {
                 result.success(null)
             }
             "open" -> result.success(open(Uri.parse(call.arguments as String)))
-            "thumbnail" -> inBackground(result) { thumbnail(Uri.parse(call.arguments as String)) }
+            "thumbnail" -> inBackground(result, pictures) { thumbnail(Uri.parse(call.arguments as String)) }
             "recent" -> inBackground(result) {
                 Receiver.server?.checkReceived()
                 DownloadsStorage(applicationContext).recent()
@@ -136,7 +157,7 @@ class MainActivity : FlutterActivity() {
     }
 
     /** Straight to the folder with the received files. Without a files app that can do that, to Downloads. */
-    private fun openDownloads() {
+    fun openDownloads() {
         val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         val folder = if (File(downloads, DownloadsStorage.FOLDER).isDirectory) "/${DownloadsStorage.FOLDER}" else ""
         val uri = DocumentsContract.buildDocumentUri(
@@ -150,16 +171,16 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun inBackground(result: MethodChannel.Result, work: () -> Any?) {
-        Thread {
+    private fun inBackground(result: MethodChannel.Result, on: Executor = Executor { Thread(it).start() }, work: () -> Any?) {
+        on.execute {
             // Work without an answer returns Unit, which can't be sent to the screen and would end the app.
             val value = runCatching(work).getOrNull().takeIf { it != Unit }
             runOnUiThread { result.success(value) }
-        }.start()
+        }
     }
 
     /** Returns false when no app on this phone can show the file. */
-    private fun open(uri: Uri): Boolean {
+    fun open(uri: Uri): Boolean {
         if (uri.scheme != "content") return false
         return try {
             startActivity(
@@ -176,8 +197,17 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun thumbnail(uri: Uri): ByteArray? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || uri.scheme != "content") return null
-        val picture = contentResolver.loadThumbnail(uri, Size(192, 192), null)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val size = Size(192, 192)
+        // A file that this phone fetched from another one is known by its path.
+        val path = uri.path?.takeIf { uri.scheme == null }?.let { File(uri.toString()) }
+        val kind = path?.let { MimeTypeMap.getSingleton().getMimeTypeFromExtension(it.extension.lowercase()) }
+        val picture = when {
+            uri.scheme == "content" -> contentResolver.loadThumbnail(uri, size, null)
+            kind?.startsWith("video/") == true -> ThumbnailUtils.createVideoThumbnail(path, size, null)
+            kind?.startsWith("image/") == true -> ThumbnailUtils.createImageThumbnail(path, size, null)
+            else -> return null
+        }
         return ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
     }
 
@@ -191,12 +221,13 @@ class MainActivity : FlutterActivity() {
         val hotspot = Addresses.hotspot(joined)?.let(Addresses::host)
         return mapOf(
             "error" to Receiver.error,
+            "opened" to opened.also { opened = null },
             "hosts" to if (s == null) emptyList()
             else Addresses.list().map(Addresses::host).sortedBy { it != hotspot }.map { "http://$it:${s.port}" },
             "link" to s?.door?.link,
             "asking" to s?.door?.asking?.let { mapOf("code" to it.code, "device" to it.device, "wrong" to it.wrong) },
             "guest" to s?.door?.guest?.let {
-                mapOf("device" to it.device, "hidden" to it.hidden, "silent" to (s.door.silence() > SILENT_MS))
+                mapOf("device" to it.device, "app" to it.app, "hidden" to it.hidden, "silent" to (s.door.silence() > SILENT_MS))
             },
             "freeBytes" to disk.availableBytes,
             "totalBytes" to disk.totalBytes,
@@ -223,13 +254,19 @@ class MainActivity : FlutterActivity() {
             .setType("*/*")
             .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
         @Suppress("DEPRECATION")
-        startActivityForResult(intent, PICK_REQUEST)
+        try {
+            startActivityForResult(intent, PICK_REQUEST)
+        } catch (_: ActivityNotFoundException) {
+            pendingPick = null
+            result.error("files", "This phone has no app for choosing files.", null)
+        }
     }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == Guest.PICK_REQUEST) guest?.picked(resultCode, data)
         if (requestCode != PICK_REQUEST) return
         val result = pendingPick ?: return
         pendingPick = null
@@ -271,6 +308,9 @@ class MainActivity : FlutterActivity() {
 
     private companion object {
         const val PICK_REQUEST = 1
+
+        /** Reading pictures is slow, and a list can ask for many. More at once would only slow down a transfer. */
+        val pictures: Executor = Executors.newFixedThreadPool(3)
         const val SILENT_MS = 8000
         const val PERMISSION_REQUEST = 2
     }

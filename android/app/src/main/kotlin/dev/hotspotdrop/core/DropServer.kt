@@ -34,8 +34,12 @@ class DropServer(
     private val shared = Collections.synchronizedMap(LinkedHashMap<String, SharedFile>())
     private val transfers = Collections.synchronizedMap(LinkedHashMap<String, Transfer>())
     private val sockets: MutableSet<Socket> = Collections.newSetFromMap(ConcurrentHashMap())
-    private val pool = ThreadPoolExecutor(0, 32, 30, TimeUnit.SECONDS, SynchronousQueue())
+    private val pool = ThreadPoolExecutor(0, 64, 30, TimeUnit.SECONDS, SynchronousQueue())
     private var server: ServerSocket? = null
+    private val beacon = Beacon {
+        door.link?.takeIf { door.asking == null }
+            ?.let { """{"app":"hotspot-drop","name":${quote(deviceName)},"port":$port,"link":${quote(it)}}""" }
+    }
 
     /** What the iPhone is sending now: how many files and bytes were chosen, not only what has started. */
     @Volatile var batch: Map<String, Any>? = null
@@ -59,6 +63,7 @@ class DropServer(
         }
         server = socket
         Thread({ acceptLoop(socket) }, "drop-accept").start()
+        beacon.start()
     }
 
     private fun bind(port: Int): ServerSocket {
@@ -75,6 +80,7 @@ class DropServer(
 
     fun stop() {
         server?.close()
+        beacon.stop()
         sockets.forEach { runCatching { it.close() } }
         pool.shutdownNow()
     }
@@ -127,10 +133,18 @@ class DropServer(
                 Thread.sleep(100)
                 continue
             }
+            // One device can't take every place, and nobody outside this network gets one.
+            val from = client.inetAddress
+            if (!Addresses.near(client) || sockets.count { it.inetAddress == from } >= MOST_EACH) {
+                runCatching { client.close() }
+                continue
+            }
+            sockets.add(client)
             try {
                 pool.execute { serve(client) }
             } catch (e: RejectedExecutionException) {
-                client.close()
+                sockets.remove(client)
+                runCatching { client.close() }
             }
         }
     }
@@ -148,11 +162,11 @@ class DropServer(
     }
 
     private fun serve(client: Socket) {
-        sockets.add(client)
         try {
             client.use {
                 client.tcpNoDelay = true
-                client.soTimeout = 30_000
+                // Whoever has not been let in yet has to be quick.
+                client.soTimeout = STRANGER_MS
                 val input = BufferedInputStream(client.getInputStream(), 64 * 1024)
                 val out = client.getOutputStream()
                 while (true) {
@@ -164,6 +178,9 @@ class DropServer(
             }
         } catch (e: IOException) {
             // The other side went away. The page retries whatever was cut off.
+        } catch (e: Exception) {
+            // Nothing that another device sends may end the app.
+            System.err.println("A request failed: $e")
         } finally {
             sockets.remove(client)
         }
@@ -200,6 +217,7 @@ class DropServer(
         val action = parts.getOrElse(1) { "" }
         val pass = door.check(parts[0], r.cookie)
         val opensPage = r.method == "GET" && action == ""
+        client.soTimeout = if (pass == Door.Pass.ALLOWED) GUEST_MS else STRANGER_MS
         if (pass == Door.Pass.UNKNOWN) {
             if (opensPage) reply(r, 403, "text/html; charset=utf-8", REACHED_PAGE)
             else return refuse(r, 403, "This connection has ended. Scan a new code on the phone.")
@@ -209,7 +227,7 @@ class DropServer(
         when {
             opensPage -> {
                 // The page builds its own addresses from this one, so it needs the closing slash.
-                if (r.path.endsWith("/")) reply(r, 200, "text/html; charset=utf-8", page)
+                if (r.path.endsWith("/")) reply(r, 200, "text/html; charset=utf-8", page, PAGE_RULES)
                 else reply(r, 301, "text/plain", ByteArray(0), "Location: /${parts[0]}/\r\n")
                 return true
             }
@@ -222,8 +240,8 @@ class DropServer(
                     session(r, pass)
                     return true
                 }
-                val device = deviceIn(r.headers["user-agent"].orEmpty())
-                val ask = door.ask(parts[0], device)
+                val agent = r.headers["user-agent"].orEmpty()
+                val ask = door.ask(parts[0], deviceIn(agent), app = agent.startsWith("HotspotDrop"))
                 if (ask == null) json(r, 409, """{"error":"Another device is asking to connect. Try again in a minute."}""")
                 else session(
                     r, Door.Pass.WAITING,
@@ -309,8 +327,13 @@ class DropServer(
             if (n < 0) throw EOFException()
             read += n
         }
-        return String(body, Charsets.UTF_8).split('&').associate {
-            decode(it.substringBefore('=')) to decode(it.substringAfter('=', ""))
+        return try {
+            String(body, Charsets.UTF_8).split('&').associate {
+                decode(it.substringBefore('=')) to decode(it.substringAfter('=', ""))
+            }
+        } catch (e: IllegalArgumentException) {
+            json(r, 400, """{"error":"Bad request"}""")
+            null
         }
     }
 
@@ -338,7 +361,8 @@ class DropServer(
         } catch (e: Uploads.NotEnoughSpace) {
             json(r, 507, """{"error":${quote(e.message!!)}}""")
         } catch (e: Exception) {
-            json(r, 500, """{"error":${quote("Could not save on the phone: ${e.message}")}}""")
+            System.err.println("Can't save a file: $e")
+            json(r, 500, """{"error":"The phone couldn't save this file"}""")
         }
         return true
     }
@@ -437,6 +461,16 @@ class DropServer(
     companion object {
         private const val COOKIE = "drop"
         private const val MAX_SIZE = 1L shl 40
+
+        /** Connections from one address. A browser opens six, and some more after a stall. */
+        private const val MOST_EACH = 24
+        private const val STRANGER_MS = 5_000
+        private const val GUEST_MS = 30_000
+
+        /** The page has everything in it and talks to this phone only. */
+        private const val PAGE_RULES = "Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; " +
+            "style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; " +
+            "form-action 'none'; frame-ancestors 'none'\r\n"
         private val REASONS = mapOf(
             200 to "OK", 301 to "Moved Permanently", 400 to "Bad Request", 401 to "Unauthorized", 403 to "Forbidden",
             404 to "Not Found", 409 to "Conflict", 410 to "Gone", 416 to "Range Not Satisfiable",

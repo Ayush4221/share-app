@@ -4,7 +4,7 @@ name: iPhone app
 on:
   push:
     branches: [master]
-    paths: ['lib/**', 'ios/**', 'pubspec.*', '.github/workflows/iphone.yml']
+    paths: ['lib/**', 'ios/**', 'tools/test/beacon.py', 'pubspec.*', '.github/workflows/iphone.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -36,11 +36,13 @@ jobs:
           print([p['udid'] for r in sorted(d) if 'iOS' in r for p in d[r] if p['name'].startswith('iPhone')][-1])")
           xcrun simctl boot "$phone"
           xcrun simctl bootstatus "$phone" -b
+          python3 tools/test/beacon.py > out/asked.txt &
           xcrun simctl install "$phone" build/ios/iphonesimulator/Runner.app
           xcrun simctl launch "$phone" dev.hotspotdrop.iphone
           sleep 25
           xcrun simctl spawn "$phone" launchctl list | grep dev.hotspotdrop.iphone
           xcrun simctl io "$phone" screenshot out/light.png
+          echo "Did the app look for phones?"; grep -m1 asked out/asked.txt
           xcrun simctl ui "$phone" appearance dark
           sleep 3
           xcrun simctl io "$phone" screenshot out/dark.png

@@ -2,7 +2,7 @@
 
 Sends files between an iPhone and an Android phone over Wi-Fi. The Android phone runs a small
 server and shows a QR code; the iPhone uses a page in Safari and installs nothing.
-A Mac can use its own app instead of the page.
+A Mac, an iPhone and another Android phone can use the app instead of the page.
 
 ## Not yet confirmed
 
@@ -19,6 +19,16 @@ Nothing is saved between connections. `core/Door.kt` holds the rules:
 2. The other device opens it and taps Connect. The phone then shows a 4-digit number, which it never sends.
 3. Typing that number on the other device lets in that one browser. Three wrong tries, 2 minutes or Decline end the request. The link alone gives no access, and only one device can be connected.
 4. Disconnect works on both sides. Closing the app also ends the connection, unless a file is still moving. Leaving the app for the home screen does not, so that transfers can continue; an idle connection then ends after 5 minutes.
+
+## Finding a phone in the app
+
+While the phone shows a link, the app on another device lists it: Receive on Android, the first screen on Mac and iPhone.
+The app asks the network, and `core/Beacon.kt` answers with the phone's name and link, only then and only to private
+addresses. So anyone on that Wi-Fi can see the link in that time, but the number is still needed. The rules above stay the same.
+
+- Android and Mac ask everyone at once (`lib/guest/nearby.dart`). iOS needs Apple's permission for that, so the iPhone asks each address by itself (`Seeker` in `AppDelegate.swift`).
+- Some networks don't pass this on. Scanning the code inside the app, or typing the address, works there too.
+- On Android, the page opens the app by itself when it is installed, as after scanning the code with the camera. On an iPhone it takes a tap on Open in the Hotspot Drop app.
 
 ## Test 1: can Safari reach the hotspot guest?
 
@@ -48,12 +58,13 @@ On a Mac with Xcode: `flutter build macos --release`
 
 ## The iPhone app
 
-It scans the code on the Android phone, sends photos or files, and keeps what arrives in the Files app under
+It lists Android phones that show a link, or scans the code. It sends photos or files, and keeps what arrives in the Files app under
 On My iPhone, Hotspot Drop. iOS pauses it about half a minute after you leave it, and it goes on when you return.
 Installing it needs a Mac with Xcode and Flutter: open `ios/Runner.xcworkspace`, choose your own team under
 Signing & Capabilities, and run it. With a free Apple ID it works for 7 days at a time.
 
-- `ios/Runner/AppDelegate.swift`: the scanner, choosing, opening and picturing files.
+- `ios/Runner/AppDelegate.swift`: the scanner, choosing, opening and picturing files. `Seeker` finds phones.
+- `tools/test/beacon.py` plays the phone when GitHub opens the app in a simulator.
 
 ## Layout
 

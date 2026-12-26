@@ -7,6 +7,7 @@ import dev.hotspotdrop.core.Storage
 import java.io.File
 import java.io.FileInputStream
 import java.io.RandomAccessFile
+import java.net.InetAddress
 import java.nio.channels.FileChannel
 
 /** Runs the phone's server on a computer, to test it before the Android app is installed. */
@@ -46,7 +47,9 @@ fun main(args: Array<String>) {
     val server = DropServer(
         FolderStorage(folder), File(folder, ".state"), "Laptop test", File(args[0]).readBytes(),
     )
-    server.share(args.drop(4).mapIndexed { i, path ->
+    // "@list.txt" stands for the files named in it, one to a line. A command can only be so long.
+    val offers = args.drop(4).flatMap { if (it.startsWith("@")) File(it.drop(1)).readLines() else listOf(it) }
+    server.share(offers.mapIndexed { i, path ->
         val f = File(path)
         SharedFile("s$i", f.name, f.length(), "application/octet-stream") { FileInputStream(f) }
     })
@@ -60,6 +63,9 @@ fun main(args: Array<String>) {
                 "decline" -> server.door.decline(value)
                 "invite" -> println("INVITED ${server.door.invite(value)}")
                 "disconnect" -> server.disconnect()
+                "same" -> value.split(',').let { (a, b, n) ->
+                    println("SAME ${Addresses.sameNetwork(InetAddress.getByName(a), InetAddress.getByName(b), n.toInt())}")
+                }
             }
         }
     }.apply { isDaemon = true }.start()

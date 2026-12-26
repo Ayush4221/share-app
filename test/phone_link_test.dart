@@ -7,6 +7,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hotspot_drop/guest/nearby.dart';
 import 'package:hotspot_drop/guest/phone_link.dart';
 
 const _java = 'C:/Program Files/Android/Android Studio/jbr/bin/java.exe';
@@ -184,11 +185,164 @@ void main() {
     timeout: const Timeout(Duration(seconds: 60)),
   );
 
+  test('finds the phone while it shows a link, and only then', () async {
+    final phone = await _Phone.start(Directory('${work.path}/phone'));
+    final nearby = Nearby(to: [InternetAddress.loopbackIPv4])..start();
+    addTearDown(nearby.dispose);
+    await _until(() => nearby.found.isNotEmpty, 8);
+    final found = nearby.found.single;
+    expect((found.name, found.address.toString()), ('Laptop test', 'http://127.0.0.1:${phone.port}/tok/'));
+    final link = PhoneLink(folder: work);
+    addTearDown(link.dispose);
+    await link.ask(found.address.toString());
+    expect(link.phase, Phase.number);
+    await _until(() => nearby.found.isEmpty, 12);
+    await link.enter(await phone.number());
+    expect(link.phase, Phase.connected);
+    await Future<void>.delayed(const Duration(seconds: 2));
+    expect(nearby.found, isEmpty);
+  }, skip: skip);
+
+  test('finds a phone also where each address is asked by itself', () async {
+    var sweeps = 0;
+    final nearby = Nearby(
+      sweep: (question) async {
+        sweeps++;
+        expect(ascii.decode(question), 'HOTSPOT-DROP? 1');
+        return [
+          ('10.0.0.9', utf8.encode('nonsense')),
+          ('10.0.0.5', utf8.encode('{"app":"hotspot-drop","name":"V2030","port":8080,"link":"abc"}')),
+        ];
+      },
+    )..start();
+    addTearDown(nearby.dispose);
+    await _until(() => nearby.found.isNotEmpty, 3);
+    expect((sweeps, nearby.found.single.address.toString()), (1, 'http://10.0.0.5:8080/abc/'));
+  });
+
+  test(
+    'hundreds of small files arrive, both ways',
+    () async {
+      final there = Directory('${work.path}/phone')..createSync(), mine = Directory('${work.path}/mine')..createSync();
+      final offers = [for (var i = 0; i < 300; i++) (File('${mine.path}/o$i.jpg')..writeAsStringSync('offered $i')).path];
+      final list = File('${work.path}/offers.txt')..writeAsStringSync(offers.join('\n'));
+      final phone = await _Phone.start(there, ['@${list.path}']);
+      final link = await join(phone);
+      await _until(() => link.run != null, 20);
+      expect(link.run!.files.length, 300, reason: 'the total is known from the start');
+      await _until(() => link.run!.over, 60);
+      expect((link.run!.arrived, link.run!.failed), (300, null));
+      expect(File('${work.path}/mac/o299.jpg').readAsStringSync(), 'offered 299');
+
+      await link.send(offers);
+      expect((link.run!.arrived, link.run!.failed), (300, null));
+      expect(there.listSync().whereType<File>().length, 300);
+    },
+    timeout: const Timeout(Duration(seconds: 120)),
+    skip: skip,
+  );
+
+  test('files of the same name, offered together, are all kept', () async {
+    final there = Directory('${work.path}/phone')..createSync();
+    final offers = [
+      for (var i = 0; i < 12; i++)
+        (File('${work.path}/from$i/same.txt')
+              ..createSync(recursive: true)
+              ..writeAsStringSync('number $i'))
+            .path,
+    ];
+    final link = await join(await _Phone.start(there, offers));
+    await _until(() => link.run?.over ?? false, 30);
+    expect((link.run!.arrived, link.run!.failed), (12, null));
+    final kept = Directory('${work.path}/mac').listSync().whereType<File>().map((f) => f.readAsStringSync()).toSet();
+    expect(kept, {for (var i = 0; i < 12; i++) 'number $i'});
+  }, skip: skip);
+
+  test('a phone that lies about its files is cut off', () async {
+    final elsewhere = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => elsewhere.close(force: true));
+    var visits = 0;
+    elsewhere.listen((r) async {
+      visits++;
+      await r.response.close();
+    });
+    final liar = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => liar.close(force: true));
+    var poured = 0;
+    liar.listen((r) async {
+      final path = r.uri.path;
+      try {
+        if (path.endsWith('/files')) {
+          r.response.write('{"files":[{"id":"a","name":"../../escaped.txt","size":10},{"id":"b","name":"moved.txt","size":10}]}');
+        } else if (path.endsWith('/file/a')) {
+          // Ten bytes were promised. Written to the bare connection, which tells when it was cut off.
+          final line = await r.response.detachSocket(writeHeaders: false);
+          line.write('HTTP/1.1 200 OK\r\nContent-Length: 999999999\r\n\r\n');
+          for (; poured < 300; poured++) {
+            line.add(List.filled(1 << 20, 65));
+            await line.flush();
+          }
+          return;
+        } else if (path.endsWith('/file/b')) {
+          await r.response.redirect(Uri.parse('http://127.0.0.1:${elsewhere.port}/secret'));
+          return;
+        } else {
+          r.response.write('{"state":"allowed","device":"Liar"}');
+        }
+        await r.response.close();
+      } catch (_) {
+        // Cut off, which is what should happen.
+      }
+    });
+    final link = PhoneLink(folder: Directory('${work.path}/mac'));
+    addTearDown(link.dispose);
+    await link.ask('http://127.0.0.1:${liar.port}/abc/');
+    await link.enter('1234');
+    await _until(() => link.files.length == 2 && link.files.every((f) => f.problem != null), 20);
+    expect(link.files.firstWhere((f) => f.name == 'escaped.txt').problem, 'The phone sent more than it promised');
+    await Future<void>.delayed(const Duration(seconds: 1));
+    expect(poured, lessThan(50), reason: 'it stops soon after the promised size');
+    expect(visits, 0, reason: 'it is not led to another device');
+    expect(File('${work.path}/escaped.txt').existsSync(), isFalse);
+    expect(work.listSync(recursive: true).whereType<File>(), isEmpty, reason: 'nothing of it stays');
+  });
+
+  test('says why a phone can not be joined', () async {
+    final link = PhoneLink(folder: work);
+    addTearDown(link.dispose);
+    // Nobody listens here any more.
+    final closed = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final port = closed.port;
+    await closed.close();
+    await link.ask('127.0.0.1:$port/tok');
+    expect((link.phase, link.busy), (Phase.away, false));
+    expect(link.notice, startsWith('This link has ended'));
+
+    // Something else answers.
+    final other = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => other.close(force: true));
+    var body = 'Welcome to this printer';
+    other.listen((r) => (r.response..write(body)).close());
+    for (body in [body, '[]']) {
+      await link.ask('127.0.0.1:${other.port}/tok');
+      expect((link.phase, link.busy), (Phase.away, false));
+      expect(link.notice, contains("doesn't belong to Hotspot Drop"));
+    }
+  });
+
   test('understands addresses the way people type them', () {
     for (final t in ['http://10.0.0.5:8080/abc/', '10.0.0.5:8080/abc', ' 10.0.0.5/abc/ ']) {
       expect(PhoneLink.parse(t).toString(), 'http://10.0.0.5:8080/abc/');
     }
-    for (final t in ['', 'abc', '10.0.0.5:8080', 'https://10.0.0.5/abc', 'http://10.0.0.5/a/b']) {
+    for (final t in [
+      '',
+      'abc',
+      '10.0.0.5:8080',
+      'https://10.0.0.5/abc',
+      'http://10.0.0.5/a/b',
+      'http://example.com/menu',
+      '10.0.0.5/a.php',
+    ]) {
       expect(PhoneLink.parse(t), isNull, reason: t);
     }
   });

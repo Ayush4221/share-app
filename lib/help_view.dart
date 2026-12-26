@@ -23,7 +23,10 @@ class _HelpViewState extends State<HelpView> with SingleTickerProviderStateMixin
   static const _time = Duration(milliseconds: 4200);
   static const _steps = [
     ('Join the same network', "A hotspot on one of the two is fastest. A shared Wi\u2011Fi works too."),
-    ('Scan the code', "Tap New connection, then point the other device's camera at it. A page opens. Nothing to install."),
+    (
+      'Scan the code',
+      "Tap New connection, then point the other device's camera at it. The app opens there, or else a page. Nothing to install.",
+    ),
     ('Type the number', 'This phone shows four digits. Type them on the other device to let it in.'),
     ('Send, both ways', 'Choose files on either device. What you receive is saved in Downloads.'),
   ];

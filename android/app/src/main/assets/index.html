@@ -116,6 +116,7 @@
       <h2 id="doortitle"></h2>
       <div id="code" hidden><div id="slots" aria-hidden="true"></div><input id="number" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" aria-label="Four digit number" aria-describedby="doortext"></div>
       <p id="doortext" role="status"></p>
+      <p id="inapp" hidden><a style="color:inherit;font-weight:600;display:inline-block;padding:12px 0">Open in the Hotspot Drop app</a></p>
     </div>
     <div id="ready" hidden>
       <h2 id="readytitle">Connected</h2>
@@ -176,6 +177,9 @@ const curve = (x1, y1, x2, y2) => x => {
 const travel = curve(.45, 0, .1, 1), arrive = curve(.16, 1, .3, 1), stroke = curve(.5, .05, .3, 1), even = x => x;
 const touch = navigator.maxTouchPoints > 1, agent = navigator.userAgent;
 const HERE = /iPhone/.test(agent) ? 'iPhone' : /iPad/.test(agent) || /Mac/.test(agent) && touch ? 'iPad' : /Android/.test(agent) ? 'phone' : /Mac/.test(agent) ? 'Mac' : 'computer';
+/* Opens this link in the app. Android stays on this page when the app isn't installed. */
+const APP = HERE === 'phone' ? 'intent://' + location.host + location.pathname + '#Intent;scheme=hotspotdrop;package=dev.hotspotdrop.hotspot_drop;S.browser_fallback_url=' + encodeURIComponent(location.href) + ';end'
+  : HERE === 'iPhone' ? 'hotspotdrop://' + location.host + location.pathname : '';
 const LAPTOP = HERE === 'Mac' || HERE === 'computer';
 let ink = '#111', paper = '#fff';
 
@@ -850,6 +854,7 @@ function door(title, text, { join = '', number = false, label = '' } = {}) {
   $('doortext').textContent = text;
   $('code').hidden = !number;
   $('join').hidden = !join;
+  $('inapp').hidden = !join || !APP;
   say($('join'), join);
   $('join').disabled = false;
   $('join').parentNode.hidden = !join;
@@ -900,6 +905,16 @@ async function wait() {
 
 function ask() {
   door('Connect to ' + phone + '?', 'Files go straight between the two devices. Next, type the number that the phone shows.', { join: 'Connect', label: 'This ' + HERE });
+}
+
+/* Someone who scanned the code with the camera, and has the app, wants the app. Once, so that coming back stays here. */
+function handOver() {
+  if (HERE !== 'phone') return;
+  try {
+    if (sessionStorage.handed === location.pathname) return;
+    sessionStorage.handed = location.pathname;
+  } catch (e) { return; }
+  location.href = APP;
 }
 
 function refused(why = 'This request has ended.') {
@@ -955,12 +970,13 @@ $('leave').addEventListener('click', async () => {
   ended();
 });
 
+if (APP) $('inapp').firstChild.href = APP;
 $('ioshelp').hidden = HERE !== 'iPhone' && HERE !== 'iPad';
 scene.measure();
 (async function arrive() {
   try {
     const s = await session();
-    s.state === 'allowed' ? enter() : s.state === 'waiting' ? waiting() : ask();
+    s.state === 'allowed' ? enter() : s.state === 'waiting' ? waiting() : (ask(), handOver());
   } catch (e) {
     if (e.status) return ended();
     door("Can't reach the phone", 'Check that both devices are on the same Wi-Fi. Trying again.');

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'drawing.dart';
+import 'file_list.dart';
 import 'palette.dart';
 import 'status.dart';
 
@@ -8,43 +9,171 @@ const _heading = TextStyle(fontSize: 22, height: 1.2, fontWeight: FontWeight.w60
 const _title = TextStyle(fontSize: 30, height: 1.12, fontWeight: FontWeight.w600, letterSpacing: -.8);
 
 /// Every file offered, sent and received, and the room left on the phone.
-class FilesView extends StatelessWidget {
-  const FilesView({super.key, required this.status, required this.palette, required this.row});
+/// Only what can be seen is made, so that it stays quick with thousands of files.
+class FilesView extends StatefulWidget {
+  const FilesView({
+    super.key,
+    required this.status,
+    this.files,
+    required this.palette,
+    required this.row,
+    required this.onOpen,
+    this.padding = EdgeInsets.zero,
+  });
 
   final Status status;
+
+  /// The files to list, when they are not those of [status].
+  final List<FileItem>? files;
   final Palette palette;
   final Widget Function(FileItem) row;
+  final void Function(FileItem) onOpen;
+
+  /// What the bars cover, and the margins.
+  final EdgeInsets padding;
+
+  /// From this many on, received photos are shown side by side instead of one to a line.
+  static const _many = 9;
+
+  /// Up to this many waiting files have a line each.
+  static const _few = 5;
+
+  @override
+  State<FilesView> createState() => _FilesViewState();
+}
+
+class _FilesViewState extends State<FilesView> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Widget _head(String title, List<FileItem> list) {
+    final size = formatSize(list.fold<int>(0, (n, f) => n + f.size));
+    final soft = TextStyle(color: widget.palette.soft);
+    return SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.end,
+          spacing: 12,
+          children: [
+            Text(title, style: _heading),
+            Text(list.length == 1 ? size : '${formatCount(list.length)} files, $size', style: soft),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Has its turn later, and can't be taken back here.
+  static bool _later(FileItem f) =>
+      f.note == null && f.sharedId == null && (f.state == FileState.waiting || f.state == FileState.receiving && f.bytes == 0);
+
+  List<Widget> _group(String title, List<FileItem> all) {
+    // Hundreds of lines that all say Waiting would hide what is already here.
+    var later = all.where(_later).toList();
+    if (later.length <= FilesView._few) later = const [];
+    final list = later.isEmpty ? all : all.where((f) => !_later(f)).toList();
+    var rows = list, tiles = const <FileItem>[];
+    final pictures = list.where(FileTile.fits).toList();
+    if (pictures.length >= FilesView._many) {
+      tiles = pictures;
+      rows = list.where((f) => !FileTile.fits(f)).toList();
+    }
+    // What still moves is the news. The files that lie still come after the photos.
+    final moving = rows.where((f) => f.state == FileState.receiving || f.note != null).toList();
+    final still = tiles.isEmpty ? const <FileItem>[] : rows.where((f) => !moving.contains(f)).toList();
+    return [
+      _head(title, all),
+      if (later.isNotEmpty)
+        SliverToBoxAdapter(
+          child: Container(
+            decoration: BoxDecoration(
+              border: Border(top: BorderSide(color: widget.palette.ink, width: .9)),
+            ),
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            child: Text(
+              '${formatCount(later.length)} more to come, ${formatSize(later.fold<int>(0, (n, f) => n + f.size))}',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
+        ),
+      _rows(tiles.isEmpty ? rows : moving),
+      if (tiles.isNotEmpty) ...[
+        if (moving.isNotEmpty) const SliverToBoxAdapter(child: SizedBox(height: 14)),
+        SliverGrid.builder(
+          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 96, mainAxisSpacing: 6, crossAxisSpacing: 6),
+          itemCount: tiles.length,
+          itemBuilder: (_, i) => FileTile(key: ValueKey(tiles[i].key), file: tiles[i], palette: widget.palette, onOpen: widget.onOpen),
+        ),
+        if (still.isNotEmpty) const SliverToBoxAdapter(child: SizedBox(height: 20)),
+        _rows(still),
+      ],
+      const SliverToBoxAdapter(child: SizedBox(height: 28)),
+    ];
+  }
+
+  Widget _rows(List<FileItem> list) => SliverVariedExtentList.builder(
+    itemCount: list.length,
+    itemExtentBuilder: (i, _) => i < list.length ? FileRow.heightOf(context, list[i]) : null,
+    itemBuilder: (_, i) => KeyedSubtree(key: ValueKey(list[i].key), child: widget.row(list[i])),
+  );
 
   @override
   Widget build(BuildContext context) {
-    final files = status.files;
-    final groups = {'From this phone': files.where((f) => !f.incoming), 'Received': files.where((f) => f.incoming)};
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Text('Files', style: _title),
-        const SizedBox(height: 22),
-        if (status.totalBytes > 0) ...[_Room(status: status, palette: palette), const SizedBox(height: 28)],
-        if (files.isEmpty) ...[
-          SizedBox(height: 150, child: CustomPaint(painter: _NoFiles(palette))),
-          const SizedBox(height: 12),
-          const Text('No files yet', textAlign: TextAlign.center, style: _heading),
-          const SizedBox(height: 6),
-          Text(
-            'What you send and receive is listed here.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: palette.soft),
+    final status = widget.status, palette = widget.palette, padding = widget.padding;
+    final files = widget.files ?? status.files;
+    final sent = files.where((f) => !f.incoming).toList(), received = files.where((f) => f.incoming).toList();
+    return RawScrollbar(
+      controller: _scroll,
+      // Can be dragged, which is the quick way through a thousand photos.
+      interactive: true,
+      thickness: 5,
+      radius: const Radius.circular(3),
+      minThumbLength: 56,
+      crossAxisMargin: 4,
+      padding: EdgeInsets.only(top: padding.top, bottom: padding.bottom),
+      thumbColor: palette.ink.withValues(alpha: .5),
+      child: CustomScrollView(
+        controller: _scroll,
+        slivers: [
+          SliverPadding(
+            padding: padding,
+            sliver: SliverMainAxisGroup(
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text('Files', style: _title),
+                      const SizedBox(height: 22),
+                      if (status.totalBytes > 0) ...[_Room(status: status, palette: palette), const SizedBox(height: 28)],
+                      if (files.isEmpty) ...[
+                        SizedBox(height: 150, child: CustomPaint(painter: _NoFiles(palette))),
+                        const SizedBox(height: 12),
+                        const Text('No files yet', textAlign: TextAlign.center, style: _heading),
+                        const SizedBox(height: 6),
+                        Text(
+                          'What you send and receive is listed here.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: palette.soft),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                if (sent.isNotEmpty) ..._group('From this phone', sent),
+                if (received.isNotEmpty) ..._group('Received', received),
+              ],
+            ),
           ),
         ],
-        for (final MapEntry(key: title, value: list) in groups.entries)
-          if (list.isNotEmpty) ...[
-            Text(title, style: _heading),
-            const SizedBox(height: 10),
-            for (final f in list) KeyedSubtree(key: ValueKey(f.key), child: row(f)),
-            const SizedBox(height: 26),
-          ],
-        const SizedBox(height: 12),
-      ],
+      ),
     );
   }
 }

@@ -161,9 +161,9 @@ class NetworkSheet extends StatelessWidget {
         ButtonBar2(
           palette: palette,
           main: s.isHotspot
-              ? (text: 'Hotspot settings', filled: true, onTap: () => leave(onHotspot))
-              : (text: 'Close', filled: best, onTap: close),
-          other: s.isHotspot ? (text: 'Close', filled: false, onTap: close) : null,
+              ? BarButton(text: 'Hotspot settings', filled: true, onTap: () => leave(onHotspot))
+              : BarButton(text: 'Close', filled: best, onTap: close),
+          other: s.isHotspot ? BarButton(text: 'Close', filled: false, onTap: close) : null,
         ),
       ],
     );

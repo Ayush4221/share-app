@@ -24,6 +24,21 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>hotspotdrop</string>
+			</array>
+		</dict>
+	</array>
+	<key>FlutterDeepLinkingEnabled</key>
+	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>
@@ -60,7 +75,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Hotspot Drop scans the code on the Android phone to connect to it.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Hotspot Drop sends files to the Android phone and receives them over your own Wi-Fi or hotspot.</string>
+	<string>Hotspot Drop finds the Android phone, and sends and receives files over your own Wi-Fi or hotspot.</string>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>

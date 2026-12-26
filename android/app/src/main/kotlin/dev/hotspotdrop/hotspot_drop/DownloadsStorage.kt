@@ -113,9 +113,11 @@ class DownloadsStorage(private val context: Context) : Storage {
             "${MediaStore.MediaColumns.DATE_ADDED} DESC",
         )?.use {
             buildList {
-                while (size < 30 && it.moveToNext()) {
+                while (size < MOST_LISTED && it.moveToNext()) {
                     val uri = ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, it.getLong(0))
-                    add(mapOf("uri" to uri.toString(), "name" to (it.getString(1) ?: "file"), "size" to it.getLong(2)))
+                    val name = it.getString(1) ?: "file"
+                    // Still on its way from another phone.
+                    if (!name.endsWith(".part")) add(mapOf("uri" to uri.toString(), "name" to name, "size" to it.getLong(2)))
                 }
             }
         } ?: emptyList()
@@ -134,5 +136,6 @@ class DownloadsStorage(private val context: Context) : Storage {
 
     companion object {
         const val FOLDER = "Hotspot Drop"
+        private const val MOST_LISTED = 2000
     }
 }

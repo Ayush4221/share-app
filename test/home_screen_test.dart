@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hotspot_drop/controls.dart';
+import 'package:hotspot_drop/file_list.dart';
 import 'package:hotspot_drop/main.dart';
 import 'package:hotspot_drop/nav_bar.dart';
 
@@ -496,7 +497,8 @@ void main() {
     await _wait(tester, .1);
     await _shotNow(tester, '6c-arriving');
     await _wait(tester, 1);
-    await tester.drag(find.text('IMG_4811.HEIC'), const Offset(0, -220));
+    expect(find.byType(FileTile), findsNWidgets(12), reason: 'many photos lie side by side');
+    await tester.drag(find.bySemanticsLabel('Open IMG_4811.HEIC'), const Offset(0, -220));
     await _wait(tester, 1);
     await _shot(tester, '6d-under-glass');
     await tester.tap(find.bySemanticsLabel('Home'));

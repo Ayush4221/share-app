@@ -5,19 +5,24 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import 'source.dart';
+
 /// Where a connection has got to.
 enum Phase { away, number, connected }
 
 /// One file crossing between this computer and the phone.
 class Crossing {
-  Crossing({required this.key, required this.name, required this.size, required this.outgoing, this.path});
+  Crossing({required this.key, required this.name, required this.size, required this.outgoing, this.source}) : path = source?.place;
 
   final String key;
   final String name;
   final int size;
   final bool outgoing;
 
-  /// Where it is on this computer. Missing until a received file is complete.
+  /// What is sent. Missing for a file that comes in.
+  final Source? source;
+
+  /// Where it is on this device. Missing until a received file is complete.
   String? path;
   int bytes = 0;
   bool done = false;
@@ -97,7 +102,7 @@ class PhoneLink extends ChangeNotifier {
   Uri? _base;
   String? _cookie;
   Timer? _poll;
-  bool _sending = false, _receiving = false;
+  bool _sending = false;
   int _misses = 0;
 
   Phase phase = Phase.away;
@@ -121,15 +126,16 @@ class PhoneLink extends ChangeNotifier {
     if (t.isEmpty) return null;
     if (!t.contains('://')) t = 'http://$t';
     final uri = Uri.tryParse(t);
-    if (uri == null || uri.scheme != 'http' || uri.host.isEmpty) return null;
+    // A phone is known by its number on the network and never by a name, so codes for web pages don't pass.
+    if (uri == null || uri.scheme != 'http' || InternetAddress.tryParse(uri.host) == null) return null;
     final parts = uri.pathSegments.where((p) => p.isNotEmpty).toList();
-    if (parts.length != 1) return null;
+    if (parts.length != 1 || !RegExp(r'^[A-Za-z0-9]{1,40}$').hasMatch(parts.first)) return null;
     return Uri(scheme: 'http', host: uri.host, port: uri.hasPort ? uri.port : 8080, path: '/${parts.first}/');
   }
 
   Future<void> ask(String address) => _attempt(() async {
     final base = parse(address);
-    if (base == null) throw const LinkProblem('Type the whole address, as the phone shows it.');
+    if (base == null) throw const LinkProblem("That isn't a Hotspot Drop address. Type the whole address, as the phone shows it.");
     _forget();
     _base = base;
     _client = HttpClient()
@@ -138,17 +144,24 @@ class PhoneLink extends ChangeNotifier {
       ..autoUncompress = false
       // Straight to the phone, also when this computer uses a proxy.
       ..findProxy = (_) => 'DIRECT';
-    final (status, body, headers) = await _call('POST', 'ask');
+    final (status, body, headers) = await _call('POST', 'ask').timeout(_patience);
     if (status == 409) throw const LinkProblem('Another device is connecting. Try again in a minute.');
-    if (status != 200) throw const LinkProblem('This link has ended. Tap New connection on the phone and type the new address.');
-    _cookie = headers.value(HttpHeaders.setCookieHeader)?.split(';').first;
-    phone = (jsonDecode(body) as Map)['device'] as String? ?? phone;
+    if (status != 200) throw const LinkProblem(_linkEnded);
+    final cookie = headers.value(HttpHeaders.setCookieHeader)?.split(';').first;
+    final Object? device;
+    try {
+      device = (jsonDecode(body) as Map)['device'];
+    } catch (_) {
+      throw const LinkProblem("That address doesn't belong to Hotspot Drop.");
+    }
+    _cookie = cookie;
+    if (device is String) phone = device;
     triesLeft = null;
     phase = Phase.number;
   });
 
   Future<void> enter(String number) => _attempt(() async {
-    final (status, body, _) = await _call('POST', 'enter', form: {'code': number});
+    final (status, body, _) = await _call('POST', 'enter', form: {'code': number}).timeout(_patience);
     if (status == 422) {
       triesLeft = (jsonDecode(body) as Map)['left'] as int;
       throw LinkProblem('Wrong number. ${triesLeft == 1 ? '1 try' : '$triesLeft tries'} left.');
@@ -172,15 +185,28 @@ class PhoneLink extends ChangeNotifier {
       await step();
     } on LinkProblem catch (e) {
       notice = e.words;
-    } on Exception {
-      notice =
-          "Can't reach the phone. Check that both are on the same Wi\u2011Fi or hotspot"
-          "${Platform.isIOS || Platform.isMacOS ? ', and that Hotspot Drop may use the local network in Settings' : ''}.";
+    } catch (e) {
+      debugPrint('Hotspot Drop: $e');
+      notice = _why(e);
       _forget();
     } finally {
       busy = false;
       notifyListeners();
     }
+  }
+
+  static const _linkEnded = 'This link has ended. Tap New connection on the other phone to get a new one.';
+
+  /// The phone was found but nothing listens there any more, as Android and Linux, Apple and Windows say it.
+  static const _refused = {111, 61, 1225, 10061};
+
+  static String _why(Object e) {
+    if (e is SocketException && _refused.contains(e.osError?.errorCode)) return _linkEnded;
+    if (e is SocketException || e is TimeoutException) {
+      return "Can't reach the phone. Check that both are on the same Wi\u2011Fi or hotspot"
+          "${Platform.isIOS || Platform.isMacOS ? ', and that Hotspot Drop may use the local network in Settings' : ''}.";
+    }
+    return 'The connection failed. Tap New connection on the other phone, and try again.';
   }
 
   Future<void> disconnect() async {
@@ -207,10 +233,12 @@ class PhoneLink extends ChangeNotifier {
     _cookie = null;
     _misses = 0;
     _queue.clear();
+    _offers.clear();
     for (final f in _files.where((f) => !f.over)) {
       f.problem = 'Stopped';
     }
     if (moving) run!.end();
+    _incoming?.end();
     phase = Phase.away;
   }
 
@@ -222,8 +250,9 @@ class PhoneLink extends ChangeNotifier {
       _misses = 0;
       final offered = ((jsonDecode(body) as Map)['files'] as List).cast<Map<String, dynamic>>();
       final fresh = offered.where((f) => _known.add(f['id'] as String)).toList();
-      if (fresh.isNotEmpty) unawaited(_receive(fresh));
-    } on Exception {
+      if (fresh.isNotEmpty) _receive(fresh);
+    } catch (_) {
+      // Also an answer that makes no sense, or the questions would end for good.
       _misses++;
     }
     if (phase != Phase.connected) return;
@@ -234,15 +263,18 @@ class PhoneLink extends ChangeNotifier {
   // ---------- Sending ----------
 
   Future<void> send(Iterable<String> paths) async {
-    final chosen = <Crossing>[];
+    final files = <Source>[];
     for (final path in paths) {
-      final file = File(path);
-      final stat = await file.stat();
-      if (stat.type != FileSystemEntityType.file) continue; // Folders can't be sent.
-      chosen.add(
-        Crossing(key: 'out$path${DateTime.now().microsecondsSinceEpoch}', name: _nameOf(path), size: stat.size, outgoing: true, path: path),
-      );
+      final stat = await File(path).stat();
+      // Folders can't be sent.
+      if (stat.type == FileSystemEntityType.file) files.add(FileSource(path, stat.size));
     }
+    await sendAll(files);
+  }
+
+  Future<void> sendAll(Iterable<Source> files) async {
+    final now = DateTime.now().microsecondsSinceEpoch;
+    final chosen = [for (final f in files) Crossing(key: 'out${f.place}$now', name: f.name, size: f.size, outgoing: true, source: f)];
     if (chosen.isEmpty || phase != Phase.connected) return;
     final mine = moving && run!.outgoing ? run! : Run(outgoing: true);
     run = mine;
@@ -263,6 +295,10 @@ class PhoneLink extends ChangeNotifier {
           file.problem = e.words;
         } on FileSystemException {
           file.problem = "This file can't be read";
+        } catch (e) {
+          // The files after this one still have their turn.
+          debugPrint('Hotspot Drop: $e');
+          file.problem = "This file couldn't be sent";
         }
         if (!_queue.any((q) => q.$1 == of)) {
           of.end();
@@ -276,7 +312,7 @@ class PhoneLink extends ChangeNotifier {
   }
 
   Future<void> _sendOne(Run of, Crossing file) async {
-    final key = await fingerprint(File(file.path!));
+    final key = await fingerprint(file.source!);
     var before = -1, tries = 0;
     while (phase == Phase.connected) {
       final (id, unit, left) = await _begin(of, file, key);
@@ -345,7 +381,7 @@ class PhoneLink extends ChangeNotifier {
 
   /// Sends one piece. False when it was cut off; the phone keeps what arrived of it.
   Future<bool> _put(Run of, Crossing file, String id, int index, int from, int length) async {
-    final source = await File(file.path!).open();
+    final source = await file.source!.open();
     HttpClientRequest? request;
     var counted = 0;
     Timer? stuck;
@@ -355,9 +391,8 @@ class PhoneLink extends ChangeNotifier {
     }
 
     Stream<List<int>> read() async* {
-      await source.setPosition(from);
       for (var left = length; left > 0;) {
-        final part = await source.read(min(256 * 1024, left));
+        final part = await source.read(from + length - left, min(256 * 1024, left));
         if (part.isEmpty) throw const FileSystemException('The file got shorter');
         left -= part.length;
         yield part; // Goes on once the connection has room for more.
@@ -392,44 +427,80 @@ class PhoneLink extends ChangeNotifier {
 
   // ---------- Receiving ----------
 
-  final _offers = <Crossing>[];
+  /// No space left, or none left for this person: Android and Apple, then Windows.
+  static const _full = {28, 69, 122, 112};
 
-  Future<void> _receive(List<Map<String, dynamic>> offered) async {
+  /// Small files come a few at a time, because opening and naming each one takes longer than its bytes.
+  /// More than this together, and they only take the connection from each other.
+  static const _together = 64 * 1024 * 1024;
+
+  final _offers = <(Run, Crossing)>[];
+  Run? _incoming;
+  int _arriving = 0, _arrivingBytes = 0;
+
+  void _receive(List<Map<String, dynamic>> offered) {
     final fresh = [
       for (final f in offered)
         Crossing(key: f['id'] as String, name: safeName(f['name'] as String), size: f['size'] as int, outgoing: false),
     ];
+    // All of them count from the start, or the time left would only be that of the next one.
+    var mine = _incoming;
+    if (mine == null || mine.over) mine = _incoming = Run(outgoing: false);
+    mine.files.addAll(fresh);
     _files.addAll(fresh);
-    _offers.addAll(fresh);
-    if (_receiving) return;
-    _receiving = true;
+    for (final f in fresh) {
+      _offers.add((mine, f));
+    }
+    _next();
+  }
+
+  void _next() {
+    while (_offers.isNotEmpty && phase == Phase.connected) {
+      final (of, file) = _offers.first;
+      if (_arriving > 0 && (_arriving >= _parallel || _arrivingBytes + file.size > _together)) return;
+      _offers.removeAt(0);
+      // While this computer sends, the main display stays with that.
+      if (!moving) run = of;
+      _arriving++;
+      _arrivingBytes += file.size;
+      notifyListeners();
+      unawaited(
+        _take(of, file).whenComplete(() {
+          _arriving--;
+          _arrivingBytes -= file.size;
+          if (of.files.every((f) => f.over)) of.end();
+          notifyListeners();
+          _next();
+        }),
+      );
+    }
+  }
+
+  Future<void> _take(Run of, Crossing file) async {
     try {
-      while (_offers.isNotEmpty && phase == Phase.connected) {
-        final file = _offers.removeAt(0);
-        // While this computer sends, the main display stays with that.
-        final mine = moving && !run!.outgoing ? run! : Run(outgoing: false);
-        mine.files.add(file);
-        if (!moving) run = mine;
-        notifyListeners();
-        try {
-          await _receiveOne(mine, file);
-        } on LinkProblem catch (e) {
-          file.problem = e.words;
-        } on FileSystemException catch (e) {
-          file.problem = "Can't save it: ${e.osError?.message ?? e.message}";
-        }
-        if (_offers.isEmpty || run != mine) mine.end();
-        notifyListeners();
-      }
-    } finally {
-      _offers.clear();
-      _receiving = false;
+      await _receiveOne(of, file);
+    } on LinkProblem catch (e) {
+      file.problem = e.words;
+    } on FileSystemException catch (e) {
+      debugPrint('Hotspot Drop: $e');
+      file.problem = _full.contains(e.osError?.errorCode) ? 'Not enough free space here' : "This file can't be saved here";
+    } catch (e) {
+      debugPrint('Hotspot Drop: $e');
+      file.problem = "This file couldn't be received";
     }
   }
 
   Future<void> _receiveOne(Run of, Crossing file) async {
     await folder.create(recursive: true);
     final target = await _free(file.name);
+    try {
+      await _write(of, file, target);
+    } finally {
+      _names.remove(target.path.toLowerCase());
+    }
+  }
+
+  Future<void> _write(Run of, Crossing file, File target) async {
     final part = File('${target.path}.part');
     final sink = await part.open(mode: FileMode.write);
     String? tag;
@@ -446,7 +517,8 @@ class PhoneLink extends ChangeNotifier {
           }
           final response = await request.close();
           if (response.statusCode == 404 || response.statusCode == 410) throw const LinkProblem('No longer offered');
-          if (response.statusCode >= 400) throw const HttpException('Refused');
+          if (response.isRedirect) throw const LinkProblem('The phone refused this file');
+          if (response.statusCode != 200 && response.statusCode != 206) throw const HttpException('Refused');
           tag = response.headers.value(HttpHeaders.etagHeader);
           if (response.statusCode == 200 && at > 0) {
             // The phone starts from the beginning.
@@ -455,6 +527,8 @@ class PhoneLink extends ChangeNotifier {
             await sink.setPosition(0);
           }
           await for (final bytes in response.timeout(_patience)) {
+            // Or it could fill this device.
+            if (at + bytes.length > file.size) throw const LinkProblem('The phone sent more than it promised');
             await sink.writeFrom(bytes);
             at += bytes.length;
             file.bytes = at;
@@ -485,13 +559,18 @@ class PhoneLink extends ChangeNotifier {
     }
   }
 
+  /// Names given to files that are on their way. Two of the same name can come at once.
+  final _names = <String>{};
+
   /// A name that nothing in the folder has yet.
   Future<File> _free(String name) async {
     final dot = name.lastIndexOf('.');
     final (base, end) = dot > 0 ? (name.substring(0, dot), name.substring(dot)) : (name, '');
     for (var n = 0; ; n++) {
       final file = File('${folder.path}${Platform.pathSeparator}${n == 0 ? name : '$base ($n)$end'}');
+      if (!_names.add(file.path.toLowerCase())) continue;
       if (!await file.exists() && !await File('${file.path}.part').exists()) return file;
+      _names.remove(file.path.toLowerCase());
     }
   }
 
@@ -505,18 +584,14 @@ class PhoneLink extends ChangeNotifier {
     return name.substring(0, 100) + (dot > 0 ? name.substring(dot, min(name.length, dot + 11)) : '');
   }
 
-  static String _nameOf(String path) => path.split(RegExp(r'[/\\]')).lastWhere((p) => p.isNotEmpty, orElse: () => 'file');
-
   /// The same as the web page makes, so a file begun in a browser continues here.
-  static Future<String> fingerprint(File file) async {
+  static Future<String> fingerprint(Source file) async {
     const part = 65536;
     var a = 0xdeadbeef, b = 0x41c6ce57;
-    final source = await file.open();
+    final size = file.size, source = await file.open();
     try {
-      final size = await source.length();
       for (final at in [0, size ~/ 2, max(0, size - part)]) {
-        await source.setPosition(at);
-        for (final byte in await source.read(part)) {
+        for (final byte in await source.read(at, part)) {
           a = ((a ^ byte) * 2654435761) & 0xffffffff;
           b = ((b ^ byte) * 1597334677) & 0xffffffff;
         }
@@ -535,12 +610,16 @@ class PhoneLink extends ChangeNotifier {
     final request = await client.openUrl(method, base.resolve(path));
     request.headers.set(
       HttpHeaders.userAgentHeader,
-      'HotspotDrop (${Platform.isIOS
+      'HotspotDrop (${Platform.isAndroid
+          ? 'Android'
+          : Platform.isIOS
           ? 'iPhone'
           : Platform.isWindows
           ? 'Windows'
           : 'Mac'})',
     );
+    // Never led to another device.
+    request.followRedirects = false;
     if (_cookie != null) request.headers.set(HttpHeaders.cookieHeader, _cookie!);
     return request;
   }

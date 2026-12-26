@@ -11,10 +11,12 @@ import 'file_list.dart';
 import 'files_view.dart';
 import 'help_view.dart';
 import 'glass.dart';
+import 'guest/guest_screen.dart';
 import 'logo.dart';
 import 'nav_bar.dart';
 import 'network.dart';
 import 'palette.dart';
+import 'problems.dart';
 import 'scene.dart';
 import 'status.dart';
 
@@ -50,6 +52,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   Timer? _timer;
   StreamSubscription<Object?>? _tiltEvents;
   bool _asking = false;
+
+  /// The screen that joins another phone is open.
+  bool _joining = false;
+
+  /// The address of another phone, when its page or code has just opened this app.
+  final _opened = ValueNotifier<String?>(null);
   bool _loaded = false;
   Place _place = Place.home;
 
@@ -66,6 +74,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   /// The state of the phone's files that [_earlier] was read for.
   int _changes = 0;
+  DateTime _found = DateTime(0);
   late final AppLifecycleListener _life;
   int _address = 0;
 
@@ -105,6 +114,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     _light.dispose();
     _scene.dispose();
     _status.dispose();
+    _opened.dispose();
     super.dispose();
   }
 
@@ -116,6 +126,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   /// Files received before this launch, so the list isn't empty when the app is opened again.
   Future<void> _findEarlier() async {
+    _found = DateTime.now();
     final found = await _phone.invokeListMethod<Map<Object?, Object?>>('recent') ?? const [];
     _earlier = [
       for (final f in found)
@@ -136,12 +147,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     try {
       next = Status(await _phone.invokeMapMethod<Object?, Object?>('status') ?? const {}, _earlier);
     } on PlatformException catch (e) {
-      next = Status({'error': e.message ?? 'Unknown problem'});
+      next = Status({'error': wordsFor(e, 'It stopped answering.')});
     } finally {
       _asking = false;
     }
     if (!mounted) return;
-    if (next.changes != _changes) {
+    // Every file that arrives is a change. With a thousand of them, reading the folder each time would be all it does.
+    if (next.changes != _changes && (next.job == null || DateTime.now().difference(_found) > const Duration(seconds: 5))) {
       _changes = next.changes;
       _findEarlier();
     }
@@ -164,6 +176,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       _status.value = next;
     });
     _scene.show(_moment());
+    if (next.opened != null) {
+      if (_joining || _canJoin) {
+        _opened.value = next.opened;
+        unawaited(_join());
+      } else {
+        _say('Disconnect first, then scan the new code again.');
+      }
+    }
   }
 
   /// Once every sheet has landed, the newest ones are laid into the list.
@@ -297,8 +317,44 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }
 
   Future<void> _tell(String method, [Object? arguments]) async {
-    await _phone.invokeMethod<Object?>(method, arguments);
+    await _ask(method, "That didn't work. Try again.", arguments);
     await _refresh();
+  }
+
+  /// Asks the phone for something, and says [otherwise] when it can't.
+  Future<T?> _ask<T>(String method, String otherwise, [Object? arguments]) async {
+    try {
+      return await _phone.invokeMethod<T>(method, arguments);
+    } catch (e) {
+      _say(wordsFor(e, otherwise));
+      return null;
+    }
+  }
+
+  void _say(String words) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(words)));
+  }
+
+  bool get _canJoin => _stage == Stage.home || _stage == Stage.join || _stage == Stage.code;
+
+  /// This phone joins another one, instead of waiting to be joined.
+  Future<void> _join() async {
+    if (_joining || !_canJoin) return;
+    _joining = true;
+    if (_stage != Stage.home) await _tell('closeInvite');
+    if (!mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => GuestScreen(kind: Kind.android, opened: _opened, phone: _status),
+      ),
+    );
+    _joining = false;
+    _opened.value = null;
+    if (mounted) await _findEarlier();
   }
 
   void _invite() {
@@ -336,19 +392,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }
 
   Future<void> _pick() async {
-    final skipped = await _phone.invokeMethod<int>('pick') ?? 0;
+    final skipped = await _ask<int>('pick', "The files couldn't be opened. Try again.") ?? 0;
     await _refresh();
-    if (skipped > 0 && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            skipped == 1
-                ? "1 file couldn't be read. Save it to this phone first."
-                : "$skipped files couldn't be read. Save them to this phone first.",
-          ),
-        ),
-      );
-    }
+    if (skipped > 0) _say(unreadable(skipped));
   }
 
   void _go(Place place) {
@@ -367,15 +413,15 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     empty: listed && _laying.contains(file.uri),
     onOpen: _open,
     onRemove: (f) async {
-      await _phone.invokeMethod<void>('unshare', f.sharedId);
-      await _refresh();
+      await _tell('unshare', f.sharedId);
     },
   );
 
   Future<void> _open(FileItem file) async {
-    final opened = await _phone.invokeMethod<bool>('open', file.uri) ?? false;
-    if (!opened) await _phone.invokeMethod<void>('openDownloads');
+    if (await _ask<bool>('open', 'No app here can open ${file.name}.', file.uri) != true) await _downloads();
   }
+
+  Future<void> _downloads() => _ask<void>('openDownloads', "The folder can't be opened here. The files are in Downloads, Hotspot Drop.");
 
   @override
   Widget build(BuildContext context) {
@@ -399,29 +445,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     child: child,
   );
 
-  Widget _fade({required bool top, required double height}) => Positioned(
-    left: 0,
-    right: 0,
-    top: top ? 0 : null,
-    bottom: top ? null : 0,
-    height: height,
-    child: IgnorePointer(
-      child: AnimatedBuilder(
-        animation: _colours,
-        builder: (_, _) => DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: top ? Alignment.bottomCenter : Alignment.topCenter,
-              end: top ? Alignment.topCenter : Alignment.bottomCenter,
-              colors: [_colours.value.paper.withValues(alpha: 0), _colours.value.paper],
-              stops: const [0, .7],
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
-
   Widget _screen(BuildContext context, Palette palette, bool dark) {
     final s = _status.value, stage = _stage, files = s.files;
     final icons = dark ? Brightness.light : Brightness.dark;
@@ -432,6 +455,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     final buttons = _place == Place.help || _place == Place.home && stage == Stage.problem
         ? null
         : RepaintBoundary(child: _buttons(stage, palette));
+    final below = Dock.heightOf(context, buttons: buttons != null) + 12;
 
     return AnnotatedRegion(
       value: SystemUiOverlayStyle(
@@ -459,18 +483,23 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                         children: [
                           // The canvas fills the screen, behind the bars.
                           Positioned.fill(
-                            child: _Arrive(
+                            child: Arrive(
                               key: ValueKey(_place),
                               way: _way,
-                              child: SingleChildScrollView(
-                                padding: EdgeInsets.only(
-                                  top: safe,
-                                  bottom: Dock.heightOf(context, buttons: buttons != null) + 12,
-                                ),
-                                // The drawn phone grows past the edges when it turns to face you.
-                                clipBehavior: _place == Place.home ? Clip.none : Clip.hardEdge,
-                                child: _place == Place.home ? _home(s, files, palette, resting) : _other(s, palette),
-                              ),
+                              child: _place == Place.files
+                                  ? FilesView(
+                                      status: s,
+                                      palette: palette,
+                                      row: (f) => _row(f, palette),
+                                      onOpen: _open,
+                                      padding: EdgeInsets.fromLTRB(24, safe + _TopBar.heightOf(context) + 14, 24, below),
+                                    )
+                                  : SingleChildScrollView(
+                                      padding: EdgeInsets.only(top: safe, bottom: below),
+                                      // The drawn phone grows past the edges when it turns to face you.
+                                      clipBehavior: _place == Place.home ? Clip.none : Clip.hardEdge,
+                                      child: _place == Place.home ? _home(s, files, palette, resting) : _help(palette),
+                                    ),
                             ),
                           ),
                           // Always here, so that the bars after it keep their state when the place changes.
@@ -482,8 +511,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                             ),
                           ),
                           // The canvas fades out beyond the bars, so no half lines show there.
-                          _fade(top: true, height: safe + 30),
-                          _fade(top: false, height: max(12, MediaQuery.paddingOf(context).bottom) + 34),
+                          EdgeFade(top: true, height: safe + 30, colours: _colours),
+                          EdgeFade(top: false, height: max(12, MediaQuery.paddingOf(context).bottom) + 34, colours: _colours),
                           Positioned(
                             top: safe,
                             left: 0,
@@ -560,13 +589,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
   }
 
-  Widget _other(Status s, Palette palette) => Column(
+  Widget _help(Palette palette) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       SizedBox(height: _TopBar.heightOf(context)),
       Padding(
         padding: const EdgeInsets.fromLTRB(24, 14, 24, 0),
-        child: _place == Place.help ? HelpView(palette: palette) : FilesView(status: s, palette: palette, row: (f) => _row(f, palette)),
+        child: HelpView(palette: palette),
       ),
     ],
   );
@@ -579,7 +608,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         for (final f in files.take(_listed)) KeyedSubtree(key: ValueKey(f.key), child: _row(f, palette, listed: true)),
         if (files.length > _listed)
           Pressable(
-            label: 'See all ${files.length} files',
+            label: 'See all ${formatCount(files.length)} files',
             onTap: () => _go(Place.files),
             child: Container(
               decoration: BoxDecoration(border: line),
@@ -587,7 +616,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               child: Row(
                 children: [
                   Expanded(
-                    child: Text('All ${files.length} files', style: const TextStyle(fontWeight: FontWeight.w600)),
+                    child: Text('All ${formatCount(files.length)} files', style: const TextStyle(fontWeight: FontWeight.w600)),
                   ),
                   Text(formatSize(files.fold<int>(0, (n, f) => n + f.size))),
                 ],
@@ -612,8 +641,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
   }
 
-  void _wifiSettings() => _phone.invokeMethod<void>('wifiSettings');
-  void _hotspotSettings() => _phone.invokeMethod<void>('hotspotSettings');
+  static const _noSettings = "The settings didn't open. Open them from the phone's own Settings app.";
+
+  void _wifiSettings() => _ask<void>('wifiSettings', _noSettings);
+  void _hotspotSettings() => _ask<void>('hotspotSettings', _noSettings);
 
   /// Follows the network while it is open, because a hotspot can be turned on meanwhile.
   void _network() {
@@ -629,28 +660,33 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   Widget _buttons(Stage stage, Palette palette) {
     final idle = stage == Stage.connected || stage == Stage.received || stage == Stage.sent;
-    final BarButton send = (text: 'Send files', filled: idle, onTap: _pick);
+    final BarButton send = BarButton(text: 'Send files', filled: idle, onTap: _pick, mark: Mark.send);
     void cancel() => _tell('closeInvite');
     if (_place == Place.files) {
       return ButtonBar2(
         palette: palette,
-        main: (text: _status.value.connected ? 'Send files' : 'Add files', filled: true, onTap: _pick),
-        other: (text: 'Downloads', filled: false, onTap: () => _phone.invokeMethod<void>('openDownloads')),
+        main: BarButton(
+          text: _status.value.connected ? 'Send files' : 'Add files',
+          filled: true,
+          onTap: _pick,
+          mark: _status.value.connected ? Mark.send : Mark.add,
+        ),
+        other: BarButton(text: 'Downloads', filled: false, onTap: _downloads),
       );
     }
     return ButtonBar2(
       palette: palette,
       main: switch (stage) {
         Stage.problem => null,
-        Stage.home => (text: 'New connection', filled: true, onTap: _invite),
-        Stage.join => (text: 'Choose a network', filled: true, onTap: _network),
-        Stage.code => (text: 'Cancel', filled: false, onTap: cancel),
-        Stage.asking => (text: 'Decline', filled: false, onTap: () => _tell('decline', _status.value.code)),
+        Stage.home => BarButton(text: 'New connection', filled: true, onTap: _invite, mark: Mark.add),
+        Stage.join => BarButton(text: 'Choose a network', filled: true, onTap: _network),
+        Stage.code => BarButton(text: 'Cancel', filled: false, onTap: cancel),
+        Stage.asking => BarButton(text: 'Decline', filled: false, onTap: () => _tell('decline', _status.value.code)),
         _ => send,
       },
       other: switch (stage) {
-        Stage.home => (text: 'Add files', filled: false, onTap: _pick),
-        Stage.join => (text: 'Cancel', filled: false, onTap: cancel),
+        Stage.home => BarButton(text: 'Receive', filled: false, onTap: _join),
+        Stage.join => BarButton(text: 'Cancel', filled: false, onTap: cancel),
         _ => null,
       },
     );
@@ -674,7 +710,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         return _Words(
           palette: palette,
           title: 'Not connected',
-          body: const ['Make a new connection to send or receive. A number on this phone lets the other device in.'],
+          body: const ['New connection lets another device join this phone. Receive joins another phone that has this app.'],
+          action: 'Add files to send',
+          onAction: _pick,
         );
       case Stage.asking:
         final offers = s.shared.length;
@@ -703,10 +741,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         final ready = s.shared.length;
         return _Words(
           palette: palette,
-          title: 'Scan this with the other device',
+          title: 'Connect the other device',
           body: [
             if (s.isHotspot) "First join this phone's hotspot on the other device.",
-            'Its camera opens the link. Each code works once. On a computer, type this address:',
+            'If the other device has this app, this phone appears there by itself. On Android, tap Receive first.',
+            'Without the app, scan the code with the camera or type this address. It works once:',
           ],
           address: _url,
           more: ready == 0 ? null : (ready == 1 ? '1 file is ready to send.' : '$ready files are ready to send.'),
@@ -721,8 +760,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           title: s.silent ? "${_capital(s.device)} isn't answering" : '${_capital(s.device)} connected',
           body: [
             s.silent
-                ? 'Open its page again. The connection continues by itself.'
-                : 'Choose files on the ${s.device}, or send some from here. Keep the page there open.',
+                ? 'Open its ${s.place} again. The connection continues by itself.'
+                : 'Choose files on the ${s.device}, or send some from here. Keep the ${s.place} there open.',
           ],
         );
       case Stage.received || Stage.sent:
@@ -754,8 +793,8 @@ class _StopSheet extends StatelessWidget {
       const SizedBox(height: 22),
       ButtonBar2(
         palette: palette,
-        main: (text: 'Keep going', filled: true, onTap: () => Navigator.pop(context, false)),
-        other: (text: 'Disconnect', filled: false, onTap: () => Navigator.pop(context, true)),
+        main: BarButton(text: 'Keep going', filled: true, onTap: () => Navigator.pop(context, false)),
+        other: BarButton(text: 'Disconnect', filled: false, onTap: () => Navigator.pop(context, true)),
       ),
     ],
   );
@@ -972,12 +1011,12 @@ class _Speed extends StatelessWidget {
   static String _whole(double seconds) => seconds < 10 ? '${max(1, seconds.ceil())} s' : formatTime(seconds);
 
   String get _pauseHelp => !status.hidden && !status.silent
-      ? 'The page on the ${status.device} is open, but no data is arriving. It keeps trying by itself.'
+      ? 'The ${status.place} on the ${status.device} is open, but no data is arriving. It keeps trying by itself.'
       : status.device.startsWith('iP')
-      ? 'Unlock the ${status.device} and open the page. It carries on by itself.'
+      ? 'Unlock the ${status.device} and open the ${status.place}. It carries on by itself.'
       : status.hidden
-      ? 'The page on the ${status.device} is in the background. Bring it to the front.'
-      : 'Check that the page on the ${status.device} is open and in front.';
+      ? 'The ${status.place} on the ${status.device} is in the background. Bring it to the front.'
+      : 'Check that the ${status.place} on the ${status.device} is open and in front.';
 
   @override
   Widget build(BuildContext context) {
@@ -1059,26 +1098,6 @@ class _Switcher extends StatelessWidget {
       child: child,
     );
   }
-}
-
-/// The chosen place slides in from its side of the dock. The old one leaves at once.
-class _Arrive extends StatelessWidget {
-  const _Arrive({super.key, required this.way, required this.child});
-
-  final int way;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => TweenAnimationBuilder(
-    tween: Tween(begin: way == 0 || MediaQuery.disableAnimationsOf(context) ? 1.0 : 0.0, end: 1.0),
-    duration: const Duration(milliseconds: 320),
-    curve: arrive,
-    builder: (_, t, child) => Opacity(
-      opacity: t,
-      child: Transform.translate(offset: Offset((1 - t) * 48 * way, 0), child: child),
-    ),
-    child: RepaintBoundary(child: child),
-  );
 }
 
 /// Solid while the sheet and its drawing move, and clear once they rest. A blur this large

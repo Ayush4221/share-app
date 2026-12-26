@@ -106,7 +106,22 @@ class TextLink extends StatelessWidget {
   );
 }
 
-typedef BarButton = ({String text, bool filled, VoidCallback onTap});
+/// What the main button does, drawn beside its word.
+enum Mark { add, send, receive, scan, go, folder }
+
+class BarButton {
+  const BarButton({required this.text, required this.filled, required this.onTap, this.mark, this.busy = false});
+
+  final String text;
+  final bool filled;
+  final VoidCallback onTap;
+
+  /// Only for the main button. The other one stays plain, so the next step stands out.
+  final Mark? mark;
+
+  /// Something is on its way and takes a moment.
+  final bool busy;
+}
 
 /// One or two buttons that change in place: the same outline takes a new width, fill and word.
 class ButtonBar2 extends StatelessWidget {
@@ -174,7 +189,10 @@ class _Pill extends StatelessWidget {
       // A new button must not take over a press that began on the old one.
       key: ValueKey(b.text),
       onTap: b.onTap,
-      child: _Face(button: b, palette: palette, time: time),
+      child: Semantics(
+        enabled: !b.busy,
+        child: _Face(button: b, palette: palette, time: time),
+      ),
     );
   }
 }
@@ -186,13 +204,16 @@ class _Face extends StatelessWidget {
   final Palette palette;
   final Duration time;
 
+  Color get _word => button.filled ? palette.paper : palette.ink;
+
   @override
   Widget build(BuildContext context) => Container(
     alignment: Alignment.center,
-    padding: const EdgeInsets.symmetric(horizontal: 14),
+    padding: const EdgeInsets.symmetric(horizontal: 10),
     decoration: BoxDecoration(
-      color: button.filled ? palette.ink : palette.ink.withValues(alpha: 0),
-      border: Border.all(color: palette.ink, width: 1.5),
+      // Solid in both cases: what scrolls under the glass must not run through a word.
+      color: button.filled ? palette.ink : palette.paper,
+      border: Border.all(color: button.filled ? palette.ink : palette.ink.withValues(alpha: .55), width: 1.2),
       borderRadius: BorderRadius.circular(60),
     ),
     child: TweenAnimationBuilder(
@@ -202,13 +223,125 @@ class _Face extends StatelessWidget {
       builder: (_, t, child) => Opacity(opacity: t, child: child),
       child: FittedBox(
         fit: BoxFit.scaleDown,
-        child: Text(
-          button.text,
-          style: TextStyle(fontSize: 17, height: 1.2, fontWeight: FontWeight.w600, color: button.filled ? palette.paper : palette.ink),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (button.busy) ...[
+              _Busy(_word),
+              const SizedBox(width: 9),
+            ] else if (button.mark case final mark?) ...[
+              CustomPaint(size: const Size.square(20), painter: _MarkPainter(mark, _word)),
+              const SizedBox(width: 9),
+            ],
+            Text(
+              button.text,
+              style: TextStyle(fontSize: 17, height: 1.2, fontWeight: FontWeight.w600, color: _word),
+            ),
+          ],
         ),
       ),
     ),
   );
+}
+
+Paint _stroke(Color colour) => Paint()
+  ..color = colour
+  ..style = PaintingStyle.stroke
+  ..strokeWidth = 2
+  ..strokeCap = StrokeCap.round
+  ..strokeJoin = StrokeJoin.round;
+
+/// Drawn with the same line as the places in the dock, on a square of 24.
+class _MarkPainter extends CustomPainter {
+  _MarkPainter(this.mark, this.colour);
+
+  final Mark mark;
+  final Color colour;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 24);
+    final path = Path();
+    void line(List<double> p) {
+      path.moveTo(p[0], p[1]);
+      for (var i = 2; i < p.length; i += 2) {
+        path.lineTo(p[i], p[i + 1]);
+      }
+    }
+
+    switch (mark) {
+      case Mark.add:
+        line(const [12, 4.5, 12, 19.5]);
+        line(const [4.5, 12, 19.5, 12]);
+      case Mark.send:
+        line(const [12, 15.5, 12, 3.5]);
+        line(const [7, 8.5, 12, 3.5, 17, 8.5]);
+        line(const [4, 14.5, 4, 20.5, 20, 20.5, 20, 14.5]);
+      case Mark.receive:
+        line(const [12, 3.5, 12, 15.5]);
+        line(const [7, 10.5, 12, 15.5, 17, 10.5]);
+        line(const [4, 14.5, 4, 20.5, 20, 20.5, 20, 14.5]);
+      case Mark.scan:
+        line(const [3.5, 8.5, 3.5, 3.5, 8.5, 3.5]);
+        line(const [15.5, 3.5, 20.5, 3.5, 20.5, 8.5]);
+        line(const [20.5, 15.5, 20.5, 20.5, 15.5, 20.5]);
+        line(const [8.5, 20.5, 3.5, 20.5, 3.5, 15.5]);
+        line(const [7.5, 12, 16.5, 12]);
+      case Mark.go:
+        line(const [4.5, 12, 19.5, 12]);
+        line(const [13, 5.5, 19.5, 12, 13, 18.5]);
+      case Mark.folder:
+        line(const [3.5, 19.5, 3.5, 4.5, 9.5, 4.5, 12, 7.5, 20.5, 7.5, 20.5, 19.5, 3.5, 19.5]);
+    }
+    canvas.drawPath(path, _stroke(colour));
+  }
+
+  @override
+  bool shouldRepaint(_MarkPainter old) => old.mark != mark || old.colour != colour;
+}
+
+/// An open ring that goes round while something is on its way.
+class _Busy extends StatefulWidget {
+  const _Busy(this.colour);
+
+  final Color colour;
+
+  @override
+  State<_Busy> createState() => _BusyState();
+}
+
+class _BusyState extends State<_Busy> with SingleTickerProviderStateMixin {
+  late final _turn = AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    MediaQuery.disableAnimationsOf(context) ? _turn.stop() : _turn.repeat();
+  }
+
+  @override
+  void dispose() {
+    _turn.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RotationTransition(
+    turns: _turn,
+    child: CustomPaint(size: const Size.square(20), painter: _RingPainter(widget.colour)),
+  );
+}
+
+class _RingPainter extends CustomPainter {
+  _RingPainter(this.colour);
+
+  final Color colour;
+
+  @override
+  void paint(Canvas canvas, Size size) => canvas.drawArc((Offset.zero & size).deflate(2), -pi / 2, pi * 1.45, false, _stroke(colour));
+
+  @override
+  bool shouldRepaint(_RingPainter old) => old.colour != colour;
 }
 
 /// The live speed. Only the digits that changed roll, the last one first.

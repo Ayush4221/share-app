@@ -154,6 +154,7 @@ class Job {
 class Status {
   Status(Map<Object?, Object?> m, [List<FileItem> earlier = const []])
     : error = m['error'] as String?,
+      opened = m['opened'] as String?,
       hosts = (m['hosts'] as List<Object?>? ?? const []).cast<String>(),
       link = m['link'] as String?,
       code = (m['asking'] as Map<Object?, Object?>?)?['code'] as String?,
@@ -172,6 +173,7 @@ class Status {
       },
       hidden = (m['guest'] as Map<Object?, Object?>?)?['hidden'] as bool? ?? false,
       silent = (m['guest'] as Map<Object?, Object?>?)?['silent'] as bool? ?? false,
+      place = (m['guest'] as Map<Object?, Object?>?)?['app'] == true ? 'app' : 'page',
       transfers = _maps(m['transfers']).map(Transfer.new).toList(),
       shared = _maps(m['shared']).map(SharedFile.new).toList() {
     files = _list(transfers, shared, earlier);
@@ -209,6 +211,9 @@ class Status {
   /// Addresses of this phone, without the secret part.
   final List<String> hosts;
 
+  /// The address of another phone, when a link has just opened this app.
+  final String? opened;
+
   /// The secret part of the link on show. Null when no new device can ask to connect.
   final String? link;
 
@@ -235,6 +240,9 @@ class Status {
 
   /// The connected device has not been heard from for a few seconds.
   final bool silent;
+
+  /// Where the other device is connected: in the app, or on a web page.
+  final String place;
   final List<Transfer> transfers;
   final List<SharedFile> shared;
 
@@ -311,6 +319,9 @@ String formatSize(num bytes) {
   if (bytes >= 1e6) return '${(bytes / 1e6).toStringAsFixed(1)} MB';
   return '${(bytes / 1e3).ceil()} KB';
 }
+
+/// 1,000 is easier to read than 1000.
+String formatCount(int n) => '$n'.replaceAllMapped(RegExp(r'(?<=\d)(?=(\d{3})+$)'), (_) => ',');
 
 String formatTime(double seconds) {
   if (seconds < 10) return '${seconds.toStringAsFixed(1)} s';

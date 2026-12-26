@@ -7,9 +7,11 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.provider.Settings
+import android.util.Log
 import dev.hotspotdrop.core.DropServer
 import dev.hotspotdrop.core.SharedFile
 import java.io.File
+import java.net.BindException
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -55,7 +57,9 @@ object Receiver {
                 .also { it.start() }
             error = null
         } catch (e: Exception) {
-            error = e.message ?: e.toString()
+            Log.w("HotspotDrop", "The server didn't start", e)
+            error = if (e is BindException) "Another app uses the connection that Hotspot Drop needs."
+            else "Hotspot Drop couldn't start its connection."
         }
     }
 

@@ -19,7 +19,8 @@ async function launch(folder, shared = [], connect = true) {
   const p = spawn(java, ['-cp', join(root, 'build/laptop/drop.jar'), 'dev.hotspotdrop.laptop.LaptopKt',
     join(root, 'android/app/src/main/assets/index.html'), folder, 'tok', '0', ...shared]);
   children.add(p);
-  p.stderr.pipe(process.stderr);
+  let wrong = '';
+  p.stderr.on('data', d => wrong += d);
   const port = await new Promise((ok, no) => {
     let s = '';
     p.stdout.on('data', d => { s += d; const m = /PORT (\d+)/.exec(s); if (m) ok(+m[1]); });
@@ -27,7 +28,7 @@ async function launch(folder, shared = [], connect = true) {
   });
   let said = '';
   p.stdout.on('data', d => said += d);
-  const s = { port, said: () => said, base: `http://127.0.0.1:${port}/tok/`, cookie: '', type: line => p.stdin.write(line + '\n'), kill: () => new Promise(r => { p.once('exit', r); p.kill(); children.delete(p); }) };
+  const s = { port, said: () => said, errors: () => wrong, base: `http://127.0.0.1:${port}/tok/`, cookie: '', type: line => p.stdin.write(line + '\n'), kill: () => new Promise(r => { p.once('exit', r); p.kill(); children.delete(p); }) };
   if (connect) await join2(s);
   return s;
 }
@@ -238,6 +239,66 @@ test('accepts batch totals and an end marker', async () => {
   assert.equal((await call(s, 'start', form({ key: 'k', name: 'a', size: 5, type: '', batch: 'b1', batchFiles: 3, batchBytes: 99 }))).status, 200);
   assert.equal((await call(s, 'end', form({ batch: 'b1' }))).status, 200);
   assert.equal((await call(s, 'files')).status, 200, 'connection stays usable');
+});
+
+/* Sends exactly these bytes, as no browser would. */
+const raw = (s, text, wait = 1500) => new Promise(ok => {
+  let got = '';
+  const c = net.connect(s.port, '127.0.0.1', () => c.write(text));
+  c.setTimeout(wait, () => c.destroy());
+  c.on('data', d => { got += d; c.destroy(); });
+  c.on('error', () => {}).on('close', () => ok(got));
+});
+
+test('nonsense from a stranger never ends the app', async () => {
+  const s = await launch(join(work, 'nonsense'), [], false);
+  const r = await fetch(s.base + 'ask', { method: 'POST' });
+  s.cookie = r.headers.get('set-cookie').split(';')[0];
+  const post = (path, body, length = body.length) => `POST /tok/${path} HTTP/1.1\r\nCookie: ${s.cookie}\r\nContent-Length: ${length}\r\n\r\n${body}`;
+  for (const text of [
+    post('enter', 'code=%zz'), post('enter', 'code=%'), post('enter', '', -5), post('enter', '', 'x'), post('ask', '', '99999999999999999999'),
+    'GET / HTTP/1.1\r\n\r\n', 'GET // HTTP/1.1\r\n\r\n', '\r\n\r\n', '\0\0\0\r\n\r\n', 'GET /tok/../../etc/passwd HTTP/1.1\r\n\r\n',
+    'GET /tok/file/%2e%2e%2f HTTP/1.1\r\n\r\n', `PUT /tok/chunk/x/-1 HTTP/1.1\r\nContent-Length: -1\r\n\r\n`, 'A'.repeat(20000), 'GET /tok/ HTTP/1.1\r\n' + 'a: b\r\n'.repeat(500) + '\r\n',
+  ]) await raw(s, text, 400);
+  assert.doesNotMatch(s.errors(), /Exception in thread/, 'an error that nothing catches ends an Android app');
+  assert.equal((await fetch(s.base)).status, 200);
+});
+
+test('nonsense from the connected device never ends the app either', async () => {
+  const s = await launch(join(work, 'nonsense2'), [], true);
+  const head = (m, path, length) => `${m} /tok/${path} HTTP/1.1\r\nCookie: ${s.cookie}\r\nContent-Length: ${length}\r\n\r\n`;
+  const id = (await start(s, Buffer.alloc(9), 'a.bin')).id;
+  for (const body of ['size=5&name=%zz&key=k', 'size=-1&name=a&key=k', 'size=9e9&name=a&key=k', 'hidden=%'])
+    for (const path of ['start', 'seen', 'end']) await raw(s, head('POST', path, body.length) + body, 400);
+  for (const p of [`chunk/${id}/-1`, `chunk/${id}/99999999999`, `chunk/${id}/1`, 'chunk//0', 'chunk/x']) await raw(s, head('PUT', p, 9) + '123456789', 400);
+  await raw(s, `GET /tok/file/x HTTP/1.1\r\nCookie: ${s.cookie}\r\nRange: bytes=99999999999999999999-\r\n\r\n`, 400);
+  assert.doesNotMatch(s.errors(), /Exception in thread/);
+  assert.equal(await state(s), 'allowed');
+});
+
+test('strangers who hold connections open do not lock the connected device out', async () => {
+  const s = await launch(join(work, 'crowd'), [], true), held = [];
+  for (let i = 0; i < 80; i++) held.push(net.connect(s.port, '127.0.0.1').on('error', () => {}));
+  await new Promise(r => setTimeout(r, 6500));
+  const answered = await raw(s, `GET /tok/files HTTP/1.1\r\nCookie: ${s.cookie}\r\n\r\n`, 2000);
+  held.forEach(c => c.destroy());
+  assert.match(answered, /^HTTP\/1.1 200/);
+});
+
+test('knows which addresses are on its own network', async () => {
+  const s = await launch(join(work, 'near'), [], false);
+  for (const [a, b, n, same] of [['80.1.2.3', '80.1.2.9', 24, true], ['80.1.2.3', '80.1.3.9', 24, false], ['80.1.3.3', '80.1.2.9', 23, true],
+    ['2001:db8:1:2::5', '2001:db8:1:2:9::1', 64, true], ['2001:db8:1:3::5', '2001:db8:1:2::5', 64, false], ['80.1.2.3', '2001:db8::1', 24, false], ['80.1.2.3', '80.1.2.3', 0, false]]) {
+    const seen = s.said().split('SAME').length;
+    s.type(`same ${a},${b},${n}`);
+    while (s.said().split('SAME').length === seen) await new Promise(r => setTimeout(r, 20));
+    assert.equal(s.said().split('SAME ').at(-1).startsWith(String(same)), true, `${a} ${b}/${n}`);
+  }
+});
+
+test('the page can not be put inside another page, and loads nothing from elsewhere', async () => {
+  const s = await launch(join(work, 'frame'), [], false), rules = (await fetch(s.base)).headers.get('content-security-policy') ?? '';
+  for (const rule of ["default-src 'none'", "frame-ancestors 'none'", "connect-src 'self'"]) assert.ok(rules.includes(rule), rule);
 });
 
 test('server itself is much faster than the 34 MB/s goal', async () => {

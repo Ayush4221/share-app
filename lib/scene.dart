@@ -12,25 +12,57 @@ import 'palette.dart';
 /// Small pictures of files on this phone, shared by the drawing and the list.
 class Thumbs {
   static const _phone = MethodChannel('hotspot_drop');
+
+  /// About 35 MB of pictures. Whatever shows one keeps it, so only those out of sight are let go.
+  static const _most = 240;
+
+  /// Read at once, and waiting to be read. Longer than a few screens means that somebody scrolled past.
+  static const _together = 4, _longest = 120;
+
+  /// The picture used last is at the end.
   static final _known = <String, ui.Image?>{};
-  static final _loading = <String, Future<ui.Image?>>{};
+  static final _wanted = <String, Completer<ui.Image?>>{};
+  static final _reading = <String, Completer<ui.Image?>>{};
 
-  static ui.Image? now(String? uri) => _known[uri];
+  static bool knows(String uri) => _known.containsKey(uri);
 
-  static Future<ui.Image?> load(String uri) => _known.containsKey(uri)
-      ? Future.value(_known[uri])
-      : _loading.putIfAbsent(uri, () async {
-          ui.Image? image;
-          try {
-            final bytes = await _phone.invokeMethod<Uint8List>('thumbnail', uri);
-            if (bytes != null) image = await decodeImageFromList(bytes);
-          } catch (_) {
-            // A file without a picture stays a line drawing.
-          }
-          _known[uri] = image;
-          _loading.remove(uri);
-          return image;
-        });
+  static ui.Image? now(String? uri) {
+    if (!_known.containsKey(uri)) return null;
+    return _known[uri!] = _known.remove(uri);
+  }
+
+  /// The last one asked for comes first, because that is what is on the screen now.
+  /// Gives null without knowing the picture when it was passed over.
+  static Future<ui.Image?> load(String uri) {
+    if (_known.containsKey(uri)) return Future.value(now(uri));
+    if (_reading[uri] case final busy?) return busy.future;
+    final asked = _wanted[uri] = _wanted.remove(uri) ?? Completer();
+    if (_wanted.length > _longest) _wanted.remove(_wanted.keys.first)!.complete(null);
+    _next();
+    return asked.future;
+  }
+
+  static void _next() {
+    while (_reading.length < _together && _wanted.isNotEmpty) {
+      final uri = _wanted.keys.last;
+      _read(uri, _reading[uri] = _wanted.remove(uri)!);
+    }
+  }
+
+  static Future<void> _read(String uri, Completer<ui.Image?> asked) async {
+    ui.Image? image;
+    try {
+      final bytes = await _phone.invokeMethod<Uint8List>('thumbnail', uri);
+      if (bytes != null) image = await decodeImageFromList(bytes);
+    } catch (_) {
+      // A file without a picture stays a line drawing.
+    }
+    _known[uri] = image;
+    if (_known.length > _most) _known.remove(_known.keys.first);
+    _reading.remove(uri);
+    asked.complete(image);
+    _next();
+  }
 }
 
 /// One sheet on the drawing. [to] is where its file has got to: 0 on this phone, 1 on the other device.

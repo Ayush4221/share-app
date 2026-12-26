@@ -21,6 +21,7 @@ class Dock extends StatelessWidget {
     this.buttons,
     this.progress,
     this.covered = false,
+    this.places = true,
   });
 
   final Place place;
@@ -29,29 +30,42 @@ class Dock extends StatelessWidget {
   final Widget? buttons;
   final bool covered;
 
+  /// Whether the three places show. They make room while somebody types.
+  final bool places;
+
   /// How far a moving job is, shown on Home while another place is open.
   final double? progress;
 
-  static const _gap = 10.0;
+  static const gap = 12.0;
+
+  /// Between the buttons and the places, so that a thumb doesn't meet the wrong one.
+  static const _apart = 14.0;
+
+  /// A button is a pill of 56. The pane follows its curve at the same distance all the way round.
+  static const _inner = 28.0, radius = _inner + gap;
 
   static double _bottom(BuildContext context) => max(12, MediaQuery.paddingOf(context).bottom);
   static TextScaler _words(BuildContext context) => MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3);
   static double _barHeight(BuildContext context) => 24 + 3 + _words(context).scale(12.5) * 1.25 + 15;
 
   /// How much of the canvas the dock covers, so that its last line can scroll clear of it.
-  static double heightOf(BuildContext context, {required bool buttons}) =>
-      _bottom(context) + _gap * (buttons ? 2 : 1) + 6 + _barHeight(context) + (buttons ? ButtonBar2.heightOf(context) : 0);
+  static double heightOf(BuildContext context, {required bool buttons, bool places = true}) =>
+      _bottom(context) +
+      gap * 2 +
+      (places ? (buttons ? _apart : 0) + _barHeight(context) : 0) +
+      (buttons ? ButtonBar2.heightOf(context) : 0);
 
   @override
   Widget build(BuildContext context) {
     final still = MediaQuery.disableAnimationsOf(context);
     final next = buttons == null
         ? const SizedBox(width: double.infinity)
-        : Padding(padding: const EdgeInsets.fromLTRB(_gap, _gap, _gap, 0), child: buttons);
+        : Padding(padding: const EdgeInsets.fromLTRB(gap, gap, gap, 0), child: buttons);
     return Padding(
       padding: EdgeInsets.fromLTRB(12, 0, 12, _bottom(context)),
       child: Glass(
         palette: palette,
+        radius: radius,
         covered: covered,
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -60,7 +74,9 @@ class Dock extends StatelessWidget {
             still
                 ? next
                 : AnimatedSize(duration: const Duration(milliseconds: 320), curve: travel, alignment: Alignment.bottomCenter, child: next),
-            Padding(padding: const EdgeInsets.fromLTRB(_gap, 6, _gap, _gap), child: _bar(context)),
+            places
+                ? Padding(padding: EdgeInsets.fromLTRB(gap, buttons == null ? gap : _apart, gap, gap), child: _bar(context))
+                : const SizedBox(height: gap),
           ],
         ),
       ),
@@ -123,6 +139,59 @@ class Dock extends StatelessWidget {
   }
 }
 
+/// The chosen place slides in from its side of the dock. The old one leaves at once.
+class Arrive extends StatelessWidget {
+  const Arrive({super.key, required this.way, required this.child});
+
+  final int way;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder(
+    tween: Tween(begin: way == 0 || MediaQuery.disableAnimationsOf(context) ? 1.0 : 0.0, end: 1.0),
+    duration: const Duration(milliseconds: 320),
+    curve: arrive,
+    builder: (_, t, child) => Opacity(
+      opacity: t,
+      child: Transform.translate(offset: Offset((1 - t) * 48 * way, 0), child: child),
+    ),
+    child: RepaintBoundary(child: child),
+  );
+}
+
+/// The canvas fades out beyond a bar, so no half lines show there.
+class EdgeFade extends StatelessWidget {
+  const EdgeFade({super.key, required this.top, required this.height, required this.colours});
+
+  final bool top;
+  final double height;
+  final Animation<Palette> colours;
+
+  @override
+  Widget build(BuildContext context) => Positioned(
+    left: 0,
+    right: 0,
+    top: top ? 0 : null,
+    bottom: top ? null : 0,
+    height: height,
+    child: IgnorePointer(
+      child: AnimatedBuilder(
+        animation: colours,
+        builder: (_, _) => DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: top ? Alignment.bottomCenter : Alignment.topCenter,
+              end: top ? Alignment.topCenter : Alignment.bottomCenter,
+              colors: [colours.value.paper.withValues(alpha: 0), colours.value.paper],
+              stops: const [0, .7],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 /// A thicker piece of glass over the chosen place. Its front edge leaves first and the rest follows,
 /// so it stretches on the way and comes together on arrival.
 class _Lens extends StatefulWidget {
@@ -174,7 +243,7 @@ class _LensPainter extends CustomPainter {
     final front = from + (to - from) * _LensState._front.transform(move.value);
     final back = from + (to - from) * _LensState._back.transform(move.value);
     final box = Rect.fromLTRB(min(front, back) * wide, 0, (max(front, back) + 1) * wide, size.height).deflate(.5);
-    final shape = RRect.fromRectAndRadius(box, const Radius.circular(20));
+    final shape = RRect.fromRectAndRadius(box, const Radius.circular(Dock._inner));
     canvas
       ..drawRRect(shape, Paint()..color = palette.ink.withValues(alpha: palette.isDark ? .13 : .07))
       ..drawRRect(
