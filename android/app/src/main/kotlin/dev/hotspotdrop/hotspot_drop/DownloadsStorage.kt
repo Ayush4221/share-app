@@ -20,7 +20,7 @@ import java.io.RandomAccessFile
 import java.nio.channels.FileChannel
 
 /**
- * Saves into Downloads/Hotspot Drop. Pieces go straight into the final file, so nothing is
+ * Saves into Downloads/Share Dock. Pieces go straight into the final file, so nothing is
  * copied at the end. Android 10+ hides the file until it is complete; older versions use ".part".
  */
 class DownloadsStorage(private val context: Context) : Storage {
@@ -135,7 +135,7 @@ class DownloadsStorage(private val context: Context) : Storage {
     private fun part(file: File) = File(file.path + ".part")
 
     companion object {
-        const val FOLDER = "Hotspot Drop"
+        const val FOLDER = "Share Dock"
         private const val MOST_LISTED = 2000
     }
 }

@@ -11,4 +11,4 @@ PRODUCT_NAME = hotspot_drop
 PRODUCT_BUNDLE_IDENTIFIER = dev.hotspotdrop.mac
 
 // The copyright displayed in application information
-PRODUCT_COPYRIGHT = Hotspot Drop
+PRODUCT_COPYRIGHT = Share Dock

@@ -1,4 +1,4 @@
-# Hotspot Drop
+# Share Dock
 
 Sends files between an iPhone and an Android phone over Wi-Fi. The Android phone runs a small
 server and shows a QR code; the iPhone uses a page in Safari and installs nothing.
@@ -28,7 +28,7 @@ addresses. So anyone on that Wi-Fi can see the link in that time, but the number
 
 - Android and Mac ask everyone at once (`lib/guest/nearby.dart`). iOS needs Apple's permission for that, so the iPhone asks each address by itself (`Seeker` in `AppDelegate.swift`).
 - Some networks don't pass this on. Scanning the code inside the app, or typing the address, works there too.
-- On Android, the page opens the app by itself when it is installed, as after scanning the code with the camera. On an iPhone it takes a tap on Open in the Hotspot Drop app.
+- On Android, the page opens the app by itself when it is installed, as after scanning the code with the camera. On an iPhone it takes a tap on Open in the Share Dock app.
 
 ## Test 1: can Safari reach the hotspot guest?
 
@@ -46,7 +46,7 @@ unchanged with both phones on one 5 GHz Wi-Fi, then with the Android phone's own
 ## The Mac app
 
 It connects with the address and the number that the phone shows, sends files dropped on its window, and saves
-what the phone offers in Downloads, Hotspot Drop. It speaks the same requests as the web page.
+what the phone offers in Downloads, Share Dock. It speaks the same requests as the web page.
 
 Every push builds it on one of GitHub's Macs (`.github/workflows/mac.yml`). Get it from the run's page on GitHub,
 under Artifacts. It is not signed with an Apple developer certificate, so macOS asks before it opens the first time.
@@ -59,7 +59,7 @@ On a Mac with Xcode: `flutter build macos --release`
 ## The iPhone app
 
 It lists Android phones that show a link, or scans the code. It sends photos or files, and keeps what arrives in the Files app under
-On My iPhone, Hotspot Drop. iOS pauses it about half a minute after you leave it, and it goes on when you return.
+On My iPhone, Share Dock. iOS pauses it about half a minute after you leave it, and it goes on when you return.
 Installing it needs a Mac with Xcode and Flutter: open `ios/Runner.xcworkspace`, choose your own team under
 Signing & Capabilities, and run it. With a free Apple ID it works for 7 days at a time.
 

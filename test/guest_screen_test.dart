@@ -212,7 +212,7 @@ void main() {
     await tester.tap(find.text('Scan the code'));
     await _wait(tester, .3);
     expect(link.asked, isNull);
-    expect(find.textContaining("isn't a Hotspot Drop code"), findsOneWidget);
+    expect(find.textContaining("isn't a Share Dock code"), findsOneWidget);
     code = 'http://10.0.0.5:8080/abc/';
     await tester.tap(find.text('Scan the code'));
     await _wait(tester, .3);
@@ -327,11 +327,11 @@ void main() {
     expect(find.text("The scanner isn't ready yet."), findsOneWidget);
     answer = () => 'https://example.com/menu';
     await tap('Scan the code');
-    expect(find.textContaining("isn't a Hotspot Drop code"), findsOneWidget);
+    expect(find.textContaining("isn't a Share Dock code"), findsOneWidget);
     expect(link.asked, isNull);
     answer = () => null;
     await tap('Scan the code');
-    expect(find.textContaining("isn't a Hotspot Drop code"), findsNothing, reason: 'closing the scanner is no problem');
+    expect(find.textContaining("isn't a Share Dock code"), findsNothing, reason: 'closing the scanner is no problem');
     answer = () => 'http://10.0.0.5:8080/abc/';
     await tap('Scan the code');
     expect(link.asked, 'http://10.0.0.5:8080/abc/');
@@ -392,7 +392,7 @@ void main() {
         Crossing(key: 'a', name: 'film.mp4', size: 1000, outgoing: false)
           ..bytes = 1000
           ..done = true
-          ..path = '/sdcard/Download/Hotspot Drop/film.mp4',
+          ..path = '/sdcard/Download/Share Dock/film.mp4',
         Crossing(key: 'b', name: 'big.zip', size: 1000, outgoing: false)..bytes = 240,
       ]);
     link.tell(() {

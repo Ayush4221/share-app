@@ -57,7 +57,7 @@ final class Bridge: NSObject {
     let path = call.arguments as? String
     switch call.method {
     case "folder":
-      // The Files app shows this folder as On My iPhone, Hotspot Drop.
+      // The Files app shows this folder as On My iPhone, Share Dock.
       result(FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.path)
     case "opened":
       result(Bridge.address)
@@ -132,7 +132,7 @@ final class Bridge: NSObject {
       DispatchQueue.main.async { [weak self] in
         guard allowed, let top = self?.top else {
           return result(FlutterError(
-            code: "camera", message: "Allow the camera for Hotspot Drop in Settings, or type the address.", details: nil))
+            code: "camera", message: "Allow the camera for Share Dock in Settings, or type the address.", details: nil))
         }
         let scanner = Scanner()
         scanner.modalPresentationStyle = .fullScreen

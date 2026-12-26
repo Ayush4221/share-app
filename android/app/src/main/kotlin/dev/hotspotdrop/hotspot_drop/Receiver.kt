@@ -58,8 +58,8 @@ object Receiver {
             error = null
         } catch (e: Exception) {
             Log.w("HotspotDrop", "The server didn't start", e)
-            error = if (e is BindException) "Another app uses the connection that Hotspot Drop needs."
-            else "Hotspot Drop couldn't start its connection."
+            error = if (e is BindException) "Another app uses the connection that Share Dock needs."
+            else "Share Dock couldn't start its connection."
         }
     }
 

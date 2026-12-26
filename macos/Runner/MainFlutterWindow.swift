@@ -8,7 +8,7 @@ class MainFlutterWindow: NSWindow {
   override func awakeFromNib() {
     let controller = FlutterViewController()
     contentViewController = controller
-    title = "Hotspot Drop"
+    title = "Share Dock"
     contentMinSize = NSSize(width: 400, height: 620)
     setContentSize(NSSize(width: 460, height: 800))
     center()
@@ -43,7 +43,7 @@ final class Bridge {
     switch call.method {
     case "folder":
       let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
-      result(downloads?.appendingPathComponent("Hotspot Drop").path)
+      result(downloads?.appendingPathComponent("Share Dock").path)
     case "pick":
       pick(result)
     case "open":

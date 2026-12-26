@@ -239,7 +239,7 @@ void main() {
     await _wait(tester, 4);
     expect(find.text('Received IMG_4821.MOV'), findsOneWidget);
     expect(find.text('1.00 GB in 25 s, 39.8 MB/s'), findsOneWidget);
-    expect(find.text('Saved in Downloads, Hotspot Drop'), findsOneWidget);
+    expect(find.text('Saved in Downloads, Share Dock'), findsOneWidget);
     await _shot(tester, '6-received');
 
     expect(find.text('Received, 1.00 GB'), findsOneWidget);

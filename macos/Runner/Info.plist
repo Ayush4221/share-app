@@ -13,15 +13,15 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>Hotspot Drop</string>
+	<string>Share Dock</string>
 	<key>CFBundleDisplayName</key>
-	<string>Hotspot Drop</string>
+	<string>Share Dock</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.utilities</string>
 	<key>LSFileQuarantineEnabled</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Hotspot Drop sends files to your phone and receives them over your own Wi-Fi or hotspot.</string>
+	<string>Share Dock sends files to your phone and receives them over your own Wi-Fi or hotspot.</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

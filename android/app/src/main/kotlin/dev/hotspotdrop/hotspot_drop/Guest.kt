@@ -139,7 +139,7 @@ class Guest(private val activity: MainActivity, messenger: BinaryMessenger) {
             MlKitException.UNAVAILABLE, MlKitException.CODE_SCANNER_UNAVAILABLE, MlKitException.NETWORK_ISSUE ->
                 "The scanner isn't ready yet. Google Play downloads it once, over the internet. " +
                     "Try again in a minute, or scan the code with the camera app."
-            else -> "The scanner doesn't work on this phone. Scan the code with the camera app, which then opens Hotspot Drop."
+            else -> "The scanner doesn't work on this phone. Scan the code with the camera app, which then opens Share Dock."
         }
         result.error("camera", words, null)
     }

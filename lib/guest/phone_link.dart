@@ -135,7 +135,7 @@ class PhoneLink extends ChangeNotifier {
 
   Future<void> ask(String address) => _attempt(() async {
     final base = parse(address);
-    if (base == null) throw const LinkProblem("That isn't a Hotspot Drop address. Type the whole address, as the phone shows it.");
+    if (base == null) throw const LinkProblem("That isn't a Share Dock address. Type the whole address, as the phone shows it.");
     _forget();
     _base = base;
     _client = HttpClient()
@@ -152,7 +152,7 @@ class PhoneLink extends ChangeNotifier {
     try {
       device = (jsonDecode(body) as Map)['device'];
     } catch (_) {
-      throw const LinkProblem("That address doesn't belong to Hotspot Drop.");
+      throw const LinkProblem("That address doesn't belong to Share Dock.");
     }
     _cookie = cookie;
     if (device is String) phone = device;
@@ -186,7 +186,7 @@ class PhoneLink extends ChangeNotifier {
     } on LinkProblem catch (e) {
       notice = e.words;
     } catch (e) {
-      debugPrint('Hotspot Drop: $e');
+      debugPrint('Share Dock: $e');
       notice = _why(e);
       _forget();
     } finally {
@@ -204,7 +204,7 @@ class PhoneLink extends ChangeNotifier {
     if (e is SocketException && _refused.contains(e.osError?.errorCode)) return _linkEnded;
     if (e is SocketException || e is TimeoutException) {
       return "Can't reach the phone. Check that both are on the same Wi\u2011Fi or hotspot"
-          "${Platform.isIOS || Platform.isMacOS ? ', and that Hotspot Drop may use the local network in Settings' : ''}.";
+          "${Platform.isIOS || Platform.isMacOS ? ', and that Share Dock may use the local network in Settings' : ''}.";
     }
     return 'The connection failed. Tap New connection on the other phone, and try again.';
   }
@@ -297,7 +297,7 @@ class PhoneLink extends ChangeNotifier {
           file.problem = "This file can't be read";
         } catch (e) {
           // The files after this one still have their turn.
-          debugPrint('Hotspot Drop: $e');
+          debugPrint('Share Dock: $e');
           file.problem = "This file couldn't be sent";
         }
         if (!_queue.any((q) => q.$1 == of)) {
@@ -482,10 +482,10 @@ class PhoneLink extends ChangeNotifier {
     } on LinkProblem catch (e) {
       file.problem = e.words;
     } on FileSystemException catch (e) {
-      debugPrint('Hotspot Drop: $e');
+      debugPrint('Share Dock: $e');
       file.problem = _full.contains(e.osError?.errorCode) ? 'Not enough free space here' : "This file can't be saved here";
     } catch (e) {
-      debugPrint('Hotspot Drop: $e');
+      debugPrint('Share Dock: $e');
       file.problem = "This file couldn't be received";
     }
   }

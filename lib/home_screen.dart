@@ -421,7 +421,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     if (await _ask<bool>('open', 'No app here can open ${file.name}.', file.uri) != true) await _downloads();
   }
 
-  Future<void> _downloads() => _ask<void>('openDownloads', "The folder can't be opened here. The files are in Downloads, Hotspot Drop.");
+  Future<void> _downloads() => _ask<void>('openDownloads', "The folder can't be opened here. The files are in Downloads, Share Dock.");
 
   @override
   Widget build(BuildContext context) {
@@ -859,7 +859,7 @@ class _TopBar extends StatelessWidget {
       const SizedBox(width: 9),
       Expanded(
         child: Text(
-          connected ? '${_capital(status.device)}${large ? '' : ' connected'}' : 'Hotspot Drop',
+          connected ? '${_capital(status.device)}${large ? '' : ' connected'}' : 'Share Dock',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontWeight: FontWeight.w600),
@@ -990,7 +990,7 @@ class _Done extends StatelessWidget {
             children: [
               Text(here || job.seconds == 0 ? formatSize(job.size) : '${formatSize(job.size)} in ${formatTime(job.seconds)}$speed'),
               if (job.paused >= 3) Text('Paused for ${formatTime(job.paused)} of that time'),
-              if (incoming) const Text('Saved in Downloads, Hotspot Drop'),
+              if (incoming) const Text('Saved in Downloads, Share Dock'),
             ],
           ),
         ),

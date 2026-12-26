@@ -326,7 +326,7 @@ void main() {
     for (body in [body, '[]']) {
       await link.ask('127.0.0.1:${other.port}/tok');
       expect((link.phase, link.busy), (Phase.away, false));
-      expect(link.notice, contains("doesn't belong to Hotspot Drop"));
+      expect(link.notice, contains("doesn't belong to Share Dock"));
     }
   });
 

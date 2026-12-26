@@ -326,7 +326,7 @@ class _GuestScreenState extends State<GuestScreen> with TickerProviderStateMixin
       final code = await _host.invokeMethod<String>('scan');
       if (code == null || !mounted) return;
       if (PhoneLink.parse(code) == null) {
-        setState(() => _hint = "That isn't a Hotspot Drop code. Scan the one on the Android phone.");
+        setState(() => _hint = "That isn't a Share Dock code. Scan the one on the Android phone.");
       } else {
         await _link!.ask(code);
       }
@@ -339,7 +339,7 @@ class _GuestScreenState extends State<GuestScreen> with TickerProviderStateMixin
   }
 
   Future<void> _openFolder() =>
-      _show('openFolder', _link!.folder.path, "The folder can't be opened here. The files are in Downloads, Hotspot Drop.");
+      _show('openFolder', _link!.folder.path, "The folder can't be opened here. The files are in Downloads, Share Dock.");
 
   /// Opens something in another app. Android also says when no app can.
   Future<void> _show(String method, String? path, String otherwise) async {
@@ -365,7 +365,7 @@ class _GuestScreenState extends State<GuestScreen> with TickerProviderStateMixin
               ? const SafeArea(
                   child: Padding(
                     padding: EdgeInsets.all(24),
-                    child: _Words(title: "Hotspot Drop didn't start", children: [Text('Close the app fully and open it again.')]),
+                    child: _Words(title: "Share Dock didn't start", children: [Text('Close the app fully and open it again.')]),
                   ),
                 )
               : link == null
@@ -564,7 +564,7 @@ class _GuestScreenState extends State<GuestScreen> with TickerProviderStateMixin
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                link.phase == Phase.connected ? '${link.phone} connected' : 'Hotspot Drop',
+                link.phase == Phase.connected ? '${link.phone} connected' : 'Share Dock',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
@@ -648,7 +648,7 @@ class _GuestScreenState extends State<GuestScreen> with TickerProviderStateMixin
                     ? 'other'
                     : _iphone
                     ? 'Android'
-                    : ''} phone, open Hotspot Drop and tap New connection. It then appears here.'
+                    : ''} phone, open Share Dock and tap New connection. It then appears here.'
                 .replaceFirst('  ', ' '),
             style: soft,
           ),
@@ -696,9 +696,7 @@ class _GuestScreenState extends State<GuestScreen> with TickerProviderStateMixin
     if (link.silent) {
       return _Words(
         title: "${link.phone} isn't answering",
-        children: [
-          Text('Open Hotspot Drop on the phone, and check that both are on the same network. It continues by itself.', style: soft),
-        ],
+        children: [Text('Open Share Dock on the phone, and check that both are on the same network. It continues by itself.', style: soft)],
       );
     }
     if (run == null) {
@@ -710,8 +708,8 @@ class _GuestScreenState extends State<GuestScreen> with TickerProviderStateMixin
             _iphone
                 ? 'Choose photos or files to send. Keep this app open while they move.'
                 : _android
-                ? 'Choose files to send. Files that the other phone offers are saved in Downloads, Hotspot Drop.'
-                : 'Drop files anywhere in this window, or choose them. Files that the phone offers are saved in Downloads, Hotspot Drop.',
+                ? 'Choose files to send. Files that the other phone offers are saved in Downloads, Share Dock.'
+                : 'Drop files anywhere in this window, or choose them. Files that the phone offers are saved in Downloads, Share Dock.',
             style: soft,
           ),
           if (_iphone) _received(),
@@ -773,7 +771,7 @@ class _GuestScreenState extends State<GuestScreen> with TickerProviderStateMixin
                 : '${formatSize(run.size)} in ${formatTime(run.seconds)}, ${SpeedNumber.format(run.average)} MB/s',
             style: soft,
           ),
-        if (!run.outgoing && run.arrived > 0) _iphone ? _received() : Text('Saved in Downloads, Hotspot Drop', style: soft),
+        if (!run.outgoing && run.arrived > 0) _iphone ? _received() : Text('Saved in Downloads, Share Dock', style: soft),
       ],
     );
   }

@@ -29,7 +29,7 @@ The iPhone installs nothing: it opens a page served by the Android phone itself.
 - The QR code must stay scannable.
 
 ## Brand Commitments
-Name: Hotspot Drop. The owner asked for a look that is unique, animated with convincing physics, and not recognisably AI-made, and for the redesign to use the stageshow, impeccable and dimensional-drawing skills.
+Name: Share Dock. The owner asked for a look that is unique, animated with convincing physics, and not recognisably AI-made, and for the redesign to use the stageshow, impeccable and dimensional-drawing skills.
 
 ## Evidence on Hand
 One real transfer: a 42 MB PDF from Safari on a Mac over shared Wi-Fi. No speed claim may be shown other than the live measurement.

@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Hotspot Drop</string>
+	<string>Share Dock</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -73,9 +73,9 @@
 		<string>UIInterfaceOrientationPortrait</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>Hotspot Drop scans the code on the Android phone to connect to it.</string>
+	<string>Share Dock scans the code on the Android phone to connect to it.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Hotspot Drop finds the Android phone, and sends and receives files over your own Wi-Fi or hotspot.</string>
+	<string>Share Dock finds the Android phone, and sends and receives files over your own Wi-Fi or hotspot.</string>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>

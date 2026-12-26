@@ -32,7 +32,7 @@ class _HelpViewState extends State<HelpView> with SingleTickerProviderStateMixin
   ];
   static final _moments = [
     const Moment(waves: true),
-    const Moment(code: 'Hotspot Drop'),
+    const Moment(code: 'Share Dock'),
     const Moment(solid: true, linked: true),
     Moment(
       solid: true,

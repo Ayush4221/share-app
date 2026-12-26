@@ -11,6 +11,6 @@ String unreadable(int count) =>
 /// What to show for [error]. The system's own text helps nobody, so it only goes to the log,
 /// and the screen says [otherwise].
 String wordsFor(Object error, String otherwise) {
-  debugPrint('Hotspot Drop: $error');
+  debugPrint('Share Dock: $error');
   return error is PlatformException && _told.contains(error.code) ? error.message ?? otherwise : otherwise;
 }

@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#121212" media="(prefers-color-scheme: dark)">
-<title>Hotspot Drop</title>
+<title>Share Dock</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cstyle%3E@media(prefers-color-scheme:dark){path{fill:%23fff}}%3C/style%3E%3Cpath fill='%23111' fill-rule='evenodd' d='M21.5,10.5H32.5A12.5,12.5 0 0 1 45,23V77A12.5,12.5 0 0 1 32.5,89.5H21.5A12.5,12.5 0 0 1 9,77V23A12.5,12.5 0 0 1 21.5,10.5zM21.5,17.5H32.5A5.5,5.5 0 0 1 38,23V77A5.5,5.5 0 0 1 32.5,82.5H21.5A5.5,5.5 0 0 1 16,77V23A5.5,5.5 0 0 1 21.5,17.5zM67.5,10.5H78.5A12.5,12.5 0 0 1 91,23V77A12.5,12.5 0 0 1 78.5,89.5H67.5A12.5,12.5 0 0 1 55,77V23A12.5,12.5 0 0 1 67.5,10.5zM55,40H74V60H55z'/%3E%3Cpath fill='%23111' d='M27,40H55.2V60H27z'/%3E%3C/svg%3E">
 <style>
   /* One ink on one paper. The only colour is the user's own pictures. */
@@ -109,14 +109,14 @@
 </head>
 <body>
 <main>
-  <header><svg id="mark" viewBox="0 0 100 100" aria-hidden="true"><path fill-rule="evenodd" d="M21.5,10.5H32.5A12.5,12.5 0 0 1 45,23V77A12.5,12.5 0 0 1 32.5,89.5H21.5A12.5,12.5 0 0 1 9,77V23A12.5,12.5 0 0 1 21.5,10.5zM21.5,17.5H32.5A5.5,5.5 0 0 1 38,23V77A5.5,5.5 0 0 1 32.5,82.5H21.5A5.5,5.5 0 0 1 16,77V23A5.5,5.5 0 0 1 21.5,17.5zM67.5,10.5H78.5A12.5,12.5 0 0 1 91,23V77A12.5,12.5 0 0 1 78.5,89.5H67.5A12.5,12.5 0 0 1 55,77V23A12.5,12.5 0 0 1 67.5,10.5zM55,40H74V60H55z"/><path d="M27,40H55.2V60H27z"/></svg><h1 id="device">Hotspot Drop</h1><button id="leave" class="link" type="button" hidden>Disconnect</button></header>
+  <header><svg id="mark" viewBox="0 0 100 100" aria-hidden="true"><path fill-rule="evenodd" d="M21.5,10.5H32.5A12.5,12.5 0 0 1 45,23V77A12.5,12.5 0 0 1 32.5,89.5H21.5A12.5,12.5 0 0 1 9,77V23A12.5,12.5 0 0 1 21.5,10.5zM21.5,17.5H32.5A5.5,5.5 0 0 1 38,23V77A5.5,5.5 0 0 1 32.5,82.5H21.5A5.5,5.5 0 0 1 16,77V23A5.5,5.5 0 0 1 21.5,17.5zM67.5,10.5H78.5A12.5,12.5 0 0 1 91,23V77A12.5,12.5 0 0 1 78.5,89.5H67.5A12.5,12.5 0 0 1 55,77V23A12.5,12.5 0 0 1 67.5,10.5zM55,40H74V60H55z"/><path d="M27,40H55.2V60H27z"/></svg><h1 id="device">Share Dock</h1><button id="leave" class="link" type="button" hidden>Disconnect</button></header>
   <div id="draw" aria-hidden="true"><canvas id="stage"></canvas></div>
   <div id="words">
     <div id="door" hidden>
       <h2 id="doortitle"></h2>
       <div id="code" hidden><div id="slots" aria-hidden="true"></div><input id="number" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" aria-label="Four digit number" aria-describedby="doortext"></div>
       <p id="doortext" role="status"></p>
-      <p id="inapp" hidden><a style="color:inherit;font-weight:600;display:inline-block;padding:12px 0">Open in the Hotspot Drop app</a></p>
+      <p id="inapp" hidden><a style="color:inherit;font-weight:600;display:inline-block;padding:12px 0">Open in the Share Dock app</a></p>
     </div>
     <div id="ready" hidden>
       <h2 id="readytitle">Connected</h2>
@@ -849,7 +849,7 @@ function door(title, text, { join = '', number = false, label = '' } = {}) {
   const fresh = $('door').hidden || $('doortitle').textContent !== title;
   $('door').hidden = false;
   if (fresh) enters('door');
-  $('device').textContent = 'Hotspot Drop';
+  $('device').textContent = 'Share Dock';
   $('doortitle').textContent = title;
   $('doortext').textContent = text;
   $('code').hidden = !number;

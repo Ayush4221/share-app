@@ -41,7 +41,7 @@ class HotspotDropApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'Hotspot Drop',
+    title: 'Share Dock',
     debugShowCheckedModeBanner: false,
     theme: _theme(Brightness.light, Palette.light),
     darkTheme: _theme(Brightness.dark, Palette.dark),

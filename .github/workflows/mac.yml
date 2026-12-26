@@ -28,20 +28,20 @@ jobs:
       - name: Pack
         run: |
           mkdir -p out
-          cp -R build/macos/Build/Products/Release/hotspot_drop.app "out/Hotspot Drop.app"
-          codesign --verify --deep --strict --verbose=2 "out/Hotspot Drop.app"
-          codesign -d --entitlements - "out/Hotspot Drop.app"
-          lipo -archs "out/Hotspot Drop.app/Contents/MacOS/hotspot_drop"
-          ditto -c -k --keepParent "out/Hotspot Drop.app" out/Hotspot-Drop-Mac.zip
+          cp -R build/macos/Build/Products/Release/hotspot_drop.app "out/Share Dock.app"
+          codesign --verify --deep --strict --verbose=2 "out/Share Dock.app"
+          codesign -d --entitlements - "out/Share Dock.app"
+          lipo -archs "out/Share Dock.app/Contents/MacOS/hotspot_drop"
+          ditto -c -k --keepParent "out/Share Dock.app" out/Share-Dock-Mac.zip
       - name: Check that it opens
         run: |
-          open "out/Hotspot Drop.app"
+          open "out/Share Dock.app"
           sleep 12
           pgrep -x hotspot_drop
           screencapture -x out/screen.png || true
       - uses: actions/upload-artifact@v4
         with:
-          name: Hotspot-Drop-Mac
+          name: Share-Dock-Mac
           path: |
-            out/Hotspot-Drop-Mac.zip
+            out/Share-Dock-Mac.zip
             out/screen.png
